@@ -233,7 +233,7 @@ func TestGetLogDistribution_ExportLogs_GetFusedLogs_FacetFilters(t *testing.T) {
 	})
 
 	t.Run("ExportLogs", func(t *testing.T) {
-		outPath := filepath.Join(t.TempDir(), "export.json")
+		outPath := filepath.Join(a.ExportDir(), "export.json")
 		res, rpcErr := a.ExportLogs(models.ExportLogsRequest{
 			WorkspaceID: "ws1",
 			Format:      "json",

@@ -239,6 +239,7 @@ type ExportLogsRequest struct {
 	WorkspaceID string      `json:"workspace_id"`
 	Filepath    string      `json:"filepath"`
 	Format      string      `json:"format"` // default "csv" in Python
+	Overwrite   bool        `json:"overwrite,omitempty"`
 	Filters     []LogFilter `json:"filters,omitempty"`
 	Query       *string     `json:"query,omitempty"`
 	SourceIDs   []string    `json:"source_ids,omitempty"`

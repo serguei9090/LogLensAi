@@ -45,13 +45,6 @@ func main() {
 		}
 	}()
 
-	registry := rpc.NewRegistry()
-	rpc.RegisterStubs(registry)
-	rpc.RegisterApp(registry, application)
-	rpc.RegisterSettingsMethods(registry, application)
-	rpc.RegisterHierarchyMethods(registry, application)
-	rpc.RegisterLogOpsMethods(registry, application)
-
 	// AI wiring (Phase 3): reconciles internal/ai/providers, internal/ai/rag,
 	// and internal/ai/graph (see internal/ai/wiring.go's package doc comment
 	// for why this glue lives in its own package rather than inside
@@ -62,8 +55,6 @@ func main() {
 	aiWiring, aiErr := ai.Wire(application)
 	if aiErr != nil {
 		log.Printf("sidecar: AI wiring failed, AI features disabled: %v", aiErr)
-	} else {
-		rpc.RegisterAI(registry, application, aiWiring.Provider, aiWiring.Tools)
 	}
 
 	// AI-extra wiring (session mgmt, cluster analysis, dashboard, anomalies):
@@ -74,15 +65,28 @@ func main() {
 	aiExtra, aiExtraErr := ai.NewExtra(application)
 	if aiExtraErr != nil {
 		log.Printf("sidecar: AI-extra wiring failed, cluster analysis/dashboard AI features disabled: %v", aiExtraErr)
-	} else {
-		rpc.RegisterAIExtraMethods(registry, application, aiExtra)
 	}
 
-	log.Printf("sidecar: registered %d RPC methods", registry.Len())
+	buildRegistry := func(allowDiskExport bool) *rpc.Registry {
+		r := rpc.NewRegistry()
+		rpc.RegisterStubs(r)
+		rpc.RegisterApp(r, application)
+		rpc.RegisterSettingsMethods(r, application)
+		rpc.RegisterHierarchyMethods(r, application)
+		rpc.RegisterLogOpsMethodsForTransport(r, application, allowDiskExport)
+		if aiWiring != nil {
+			rpc.RegisterAI(r, application, aiWiring.Provider, aiWiring.Tools)
+		}
+		if aiExtra != nil {
+			rpc.RegisterAIExtraMethods(r, application, aiExtra)
+		}
+		return r
+	}
 
-	// buildHTTPHandler assembles the /rpc handler plus (when AI wiring
-	// succeeded) the /api/stream_chat SSE route, and wraps the entire mux with
-	// strict Origin allowlisting and Bearer token authentication.
+	// buildHTTPHandler assembles the /rpc handler (with disk-writing
+	// export_logs disabled over HTTP) plus (when AI wiring succeeded) the
+	// /api/stream_chat SSE route, and wraps the entire mux with strict Origin
+	// allowlisting and Bearer token authentication.
 	buildHTTPHandler := func() http.Handler {
 		token, generated, tokenErr := rpc.LoadOrGenerateAPIToken()
 		if tokenErr != nil {
@@ -94,7 +98,8 @@ func main() {
 			log.Printf("sidecar: HTTP API auth enabled using %s", rpc.EnvAPIToken)
 		}
 
-		mux := rpc.NewHTTPHandler(registry)
+		httpRegistry := buildRegistry(false)
+		mux := rpc.NewHTTPHandler(httpRegistry)
 		if aiWiring != nil {
 			rpc.MountStreamChat(mux, application, aiWiring.Provider, aiWiring.Tools)
 		}
@@ -119,6 +124,9 @@ func main() {
 		// --dev is passed (--stdio is accepted but not required).
 		_ = stdioFlag
 
+		stdioRegistry := buildRegistry(true)
+		log.Printf("sidecar: registered %d RPC methods", stdioRegistry.Len())
+
 		if *withHTTP {
 			addr := fmt.Sprintf("127.0.0.1:%d", *port)
 			handler := buildHTTPHandler()
@@ -130,6 +138,6 @@ func main() {
 			}()
 		}
 
-		rpc.RunStdio(os.Stdin, os.Stdout, registry)
+		rpc.RunStdio(os.Stdin, os.Stdout, stdioRegistry)
 	}
 }

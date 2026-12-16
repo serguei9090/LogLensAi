@@ -164,7 +164,7 @@ func TestExportLogs_CSV(t *testing.T) {
 	seedLogRow(t, a, ws, "src1", "INFO", "2024-01-01 00:00:00", "hello world", &c, `{"ip":"1.2.3.4"}`)
 	seedCluster(t, a, ws, c, "hello *", 1)
 
-	out := filepath.Join(t.TempDir(), "export.csv")
+	out := filepath.Join(a.ExportDir(), "export.csv")
 	res, rpcErr := a.ExportLogs(models.ExportLogsRequest{WorkspaceID: ws, Filepath: out, Format: "csv"})
 	m := logopsAsMap(t, res, rpcErr)
 	if m["status"] != "ok" {
@@ -216,7 +216,7 @@ func TestExportLogs_CSV(t *testing.T) {
 
 func TestExportLogs_CSV_Empty(t *testing.T) {
 	a := newLogOpsTestApp(t)
-	out := filepath.Join(t.TempDir(), "empty.csv")
+	out := filepath.Join(a.ExportDir(), "empty.csv")
 	res, rpcErr := a.ExportLogs(models.ExportLogsRequest{WorkspaceID: "no-such-ws", Filepath: out, Format: "csv"})
 	m := logopsAsMap(t, res, rpcErr)
 	if m["count"] != 0 {
@@ -236,7 +236,7 @@ func TestExportLogs_JSON(t *testing.T) {
 	ws := "export-json-ws"
 	seedLogRow(t, a, ws, "src1", "ERROR", "2024-01-01 00:00:00", "boom", nil, "")
 
-	out := filepath.Join(t.TempDir(), "export.json")
+	out := filepath.Join(a.ExportDir(), "export.json")
 	res, rpcErr := a.ExportLogs(models.ExportLogsRequest{WorkspaceID: ws, Filepath: out, Format: "json"})
 	m := logopsAsMap(t, res, rpcErr)
 	if m["count"] != 1 {
@@ -256,6 +256,164 @@ func TestExportLogs_JSON(t *testing.T) {
 	}
 	if decoded[0]["raw_text"] != "boom" {
 		t.Errorf("raw_text = %v", decoded[0]["raw_text"])
+	}
+}
+
+func TestExportLogs_PathValidationAndConfinement(t *testing.T) {
+	a := newLogOpsTestApp(t)
+	ws := "export-sec-ws"
+	seedLogRow(t, a, ws, "src1", "ERROR", "2024-01-01 00:00:00", "secret log", nil, "")
+
+	if err := os.MkdirAll(a.ExportDir(), 0o750); err != nil {
+		t.Fatalf("MkdirAll exportDir: %v", err)
+	}
+	outsideDir := t.TempDir()
+
+	// Create a symlink inside ExportDir pointing outside ExportDir.
+	symlinkDir := filepath.Join(a.ExportDir(), "escape-dir")
+	if err := os.Symlink(outsideDir, symlinkDir); err != nil {
+		t.Fatalf("Symlink dir: %v", err)
+	}
+
+	// Create a target file symlink inside ExportDir pointing to an outside file.
+	outsideTarget := filepath.Join(outsideDir, "victim.json")
+	if err := os.WriteFile(outsideTarget, []byte("original-content"), 0o600); err != nil {
+		t.Fatalf("WriteFile victim: %v", err)
+	}
+	symlinkFile := filepath.Join(a.ExportDir(), "link.json")
+	if err := os.Symlink(outsideTarget, symlinkFile); err != nil {
+		t.Fatalf("Symlink file: %v", err)
+	}
+
+	cases := []struct {
+		name     string
+		filepath string
+		format   string
+	}{
+		{name: "empty_path", filepath: "", format: "csv"},
+		{name: "whitespace_path", filepath: "   ", format: "csv"},
+		{name: "nul_byte", filepath: filepath.Join(a.ExportDir(), "bad\x00.csv"), format: "csv"},
+		{name: "outside_allowed_dir", filepath: filepath.Join(outsideDir, "outside.json"), format: "json"},
+		{name: "relative_parent_traversal", filepath: "../outside.csv", format: "csv"},
+		{name: "nested_parent_traversal", filepath: filepath.Join(a.ExportDir(), "..", "escape.csv"), format: "csv"},
+		{name: "windows_parent_traversal", filepath: `..\outside.csv`, format: "csv"},
+		{name: "symlink_parent_escape", filepath: filepath.Join(symlinkDir, "escaped.json"), format: "json"},
+		{name: "symlink_target_file", filepath: symlinkFile, format: "json"},
+		{name: "disallowed_extension_txt", filepath: filepath.Join(a.ExportDir(), "out.txt"), format: "csv"},
+		{name: "disallowed_extension_sh", filepath: filepath.Join(a.ExportDir(), "out.sh"), format: "json"},
+		{name: "no_extension", filepath: filepath.Join(a.ExportDir(), "out"), format: "csv"},
+		{name: "extension_mismatch_csv_json", filepath: filepath.Join(a.ExportDir(), "out.json"), format: "csv"},
+		{name: "extension_mismatch_json_csv", filepath: filepath.Join(a.ExportDir(), "out.csv"), format: "json"},
+		{name: "unsupported_format", filepath: filepath.Join(a.ExportDir(), "out.xml"), format: "xml"},
+		{name: "missing_nested_parent_dir", filepath: filepath.Join(a.ExportDir(), "does-not-exist", "nested.csv"), format: "csv"},
+		{name: "trailing_slash", filepath: filepath.Join(a.ExportDir(), "out.csv") + "/", format: "csv"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, rpcErr := a.ExportLogs(models.ExportLogsRequest{
+				WorkspaceID: ws,
+				Filepath:    tc.filepath,
+				Format:      tc.format,
+			})
+			if rpcErr == nil {
+				t.Fatalf("expected error for %s (%q), got nil", tc.name, tc.filepath)
+			}
+			if rpcErr.Code != errInvalidParams {
+				t.Errorf("error code = %d, want %d (%s)", rpcErr.Code, errInvalidParams, rpcErr.Message)
+			}
+		})
+	}
+
+	// Verify none of the rejected attempts created outside files or nested dirs or modified victim.
+	if _, err := os.Stat(filepath.Join(outsideDir, "outside.json")); !os.IsNotExist(err) {
+		t.Errorf("outside.json should not have been created")
+	}
+	if _, err := os.Stat(filepath.Join(outsideDir, "escaped.json")); !os.IsNotExist(err) {
+		t.Errorf("escaped.json should not have been created via symlinked parent")
+	}
+	if _, err := os.Stat(filepath.Join(a.ExportDir(), "does-not-exist")); !os.IsNotExist(err) {
+		t.Errorf("missing nested parent directory should not have been created")
+	}
+	victimBytes, err := os.ReadFile(outsideTarget)
+	if err != nil {
+		t.Fatalf("ReadFile victim: %v", err)
+	}
+	if string(victimBytes) != "original-content" {
+		t.Errorf("victim file was modified through symlink: %q", string(victimBytes))
+	}
+}
+
+func TestExportLogs_RejectsSilentOverwriteAndAllowsExplicitOverwrite(t *testing.T) {
+	a := newLogOpsTestApp(t)
+	ws := "export-overwrite-ws"
+	seedLogRow(t, a, ws, "src1", "INFO", "2024-01-01 00:00:00", "fresh log", nil, "")
+
+	if err := os.MkdirAll(a.ExportDir(), 0o750); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	existing := filepath.Join(a.ExportDir(), "existing.json")
+	if err := os.WriteFile(existing, []byte("keep-me"), 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	// Default (Overwrite: false) must refuse to truncate existing file.
+	_, rpcErr := a.ExportLogs(models.ExportLogsRequest{
+		WorkspaceID: ws,
+		Filepath:    existing,
+		Format:      "json",
+	})
+	if rpcErr == nil || rpcErr.Code != errInvalidParams {
+		t.Fatalf("expected errInvalidParams when destination exists, got %+v", rpcErr)
+	}
+	got, err := os.ReadFile(existing)
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	if string(got) != "keep-me" {
+		t.Fatalf("existing file was truncated or modified: %q", string(got))
+	}
+
+	// Explicit Overwrite: true replaces content atomically.
+	res, rpcErr := a.ExportLogs(models.ExportLogsRequest{
+		WorkspaceID: ws,
+		Filepath:    existing,
+		Format:      "json",
+		Overwrite:   true,
+	})
+	m := logopsAsMap(t, res, rpcErr)
+	if m["count"] != 1 {
+		t.Fatalf("count = %v, want 1", m["count"])
+	}
+	got, err = os.ReadFile(existing)
+	if err != nil {
+		t.Fatalf("ReadFile after overwrite: %v", err)
+	}
+	if !strings.Contains(string(got), "fresh log") {
+		t.Errorf("overwritten export missing expected log: %q", string(got))
+	}
+}
+
+func TestExportLogs_RelativeFilenameConfinedToExportDir(t *testing.T) {
+	a := newLogOpsTestApp(t)
+	ws := "export-rel-ws"
+	seedLogRow(t, a, ws, "src1", "INFO", "2024-01-01 00:00:00", "relative export", nil, "")
+
+	res, rpcErr := a.ExportLogs(models.ExportLogsRequest{
+		WorkspaceID: ws,
+		Filepath:    "relative.csv",
+		Format:      "csv",
+	})
+	m := logopsAsMap(t, res, rpcErr)
+	if m["count"] != 1 {
+		t.Fatalf("count = %v, want 1", m["count"])
+	}
+	b, err := os.ReadFile(filepath.Join(a.ExportDir(), "relative.csv"))
+	if err != nil {
+		t.Fatalf("ReadFile relative export: %v", err)
+	}
+	if !strings.Contains(string(b), "relative export") {
+		t.Errorf("relative export content = %q", string(b))
 	}
 }
 

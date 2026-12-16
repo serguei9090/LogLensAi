@@ -219,6 +219,16 @@ func NewHTTPHandler(reg *Registry) *http.ServeMux {
 			return
 		}
 
+		// Disable disk-writing export_logs over HTTP even if the caller passed
+		// a stdio-configured Registry directly to NewHTTPHandler.
+		if req.Method == "export_logs" {
+			writeJSON(w, http.StatusOK, models.NewErrorResponse(req.ID, &models.RPCError{
+				Code:    CodeMethodNotFound,
+				Message: "export_logs is disabled over HTTP transport",
+			}))
+			return
+		}
+
 		resp := reg.Dispatch(req)
 		writeJSON(w, http.StatusOK, resp)
 	})
