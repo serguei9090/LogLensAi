@@ -300,6 +300,7 @@ func (t *tree) addLogMessage(content string) (*LogCluster, ChangeType) {
 		t.clustersCounter++
 		id := t.clustersCounter
 		cluster := &LogCluster{Tokens: append([]string(nil), tokens...), ID: id, Size: 1}
+		cluster.facets = compileFacetExtractor(cluster.Template())
 		t.clusters.Set(id, cluster)
 		t.addSeqToPrefixTree(t.root, cluster)
 		return cluster, ChangeClusterCreated
@@ -309,6 +310,7 @@ func (t *tree) addLogMessage(content string) (*LogCluster, ChangeType) {
 	changeType := ChangeNone
 	if !equalTokens(newTemplate, match.Tokens) {
 		match.Tokens = newTemplate
+		match.facets = compileFacetExtractor(match.Template())
 		changeType = ChangeTemplateChanged
 	}
 	match.Size++

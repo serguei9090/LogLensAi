@@ -9,6 +9,7 @@ type LogCluster struct {
 	Tokens []string
 	ID     int
 	Size   int
+	facets *facetExtractor
 }
 
 // Template renders the cluster's token sequence back into the space-joined
@@ -21,5 +22,5 @@ func (c *LogCluster) Template() string {
 func (c *LogCluster) clone() *LogCluster {
 	tokens := make([]string, len(c.Tokens))
 	copy(tokens, c.Tokens)
-	return &LogCluster{Tokens: tokens, ID: c.ID, Size: c.Size}
+	return &LogCluster{Tokens: tokens, ID: c.ID, Size: c.Size, facets: c.facets}
 }

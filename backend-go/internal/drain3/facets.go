@@ -39,27 +39,72 @@ var maskToken = regexp.MustCompile(`<[^<>]+>`)
 // group-naming scheme (which exists there to give every occurrence of a
 // possibly-repeated mask name its own regex group) — positional submatches
 // already line up 1:1 with the labels slice built alongside the pattern.
-func extractFacets(template, logLine string, cfg Config) map[string]string {
-	facets := map[string]string{}
+// facetExtractor is an immutable, precompiled facet extraction plan cached on
+// a LogCluster and rebuilt only when the cluster's template tokens are created
+// or widened. When hasNamedLabels is false (literal-only or "<*>" wildcard-only
+// templates), re is nil and extractFacets returns an empty map immediately
+// without running delimiter replacement or regex matching.
+type facetExtractor struct {
+	re             *regexp.Regexp
+	labels         []string // ordered placeholder labels; named labels are pre-lowercased, wildcards stay "*"
+	hasNamedLabels bool
+}
+
+var emptyFacetExtractor = &facetExtractor{}
+
+// compileExtraDelimiters precompiles valid ExtraDelimiters patterns once at
+// Miner construction time, silently skipping patterns that fail regexp.Compile
+// to preserve the per-line fallback behavior.
+func compileExtraDelimiters(delimiters []string) []*regexp.Regexp {
+	if len(delimiters) == 0 {
+		return nil
+	}
+	compiled := make([]*regexp.Regexp, 0, len(delimiters))
+	for _, d := range delimiters {
+		if re, err := regexp.Compile(d); err == nil {
+			compiled = append(compiled, re)
+		}
+	}
+	return compiled
+}
+
+// compileFacetExtractor compiles template's facet extraction regex once per
+// cluster template version. Templates containing no named mask labels (empty,
+// literal-only, or "<*>" wildcard-only) skip regex compilation and return
+// emptyFacetExtractor.
+func compileFacetExtractor(template string) *facetExtractor {
 	if template == "" {
-		return facets
+		return emptyFacetExtractor
 	}
 
-	for _, d := range cfg.ExtraDelimiters {
-		if re, err := regexp.Compile(d); err == nil {
-			logLine = re.ReplaceAllString(logLine, " ")
+	matches := maskToken.FindAllStringIndex(template, -1)
+	if len(matches) == 0 {
+		return emptyFacetExtractor
+	}
+
+	hasNamed := false
+	for _, m := range matches {
+		if strings.Trim(template[m[0]:m[1]], "<>") != "*" {
+			hasNamed = true
+			break
 		}
+	}
+	if !hasNamed {
+		return emptyFacetExtractor
 	}
 
 	var pattern strings.Builder
 	pattern.WriteString("^")
 
-	var labels []string
+	labels := make([]string, 0, len(matches))
 	lastEnd := 0
-	for _, m := range maskToken.FindAllStringIndex(template, -1) {
+	for _, m := range matches {
 		pattern.WriteString(escapeLiteral(template[lastEnd:m[0]]))
 
 		label := strings.Trim(template[m[0]:m[1]], "<>")
+		if label != "*" {
+			label = strings.ToLower(label)
+		}
 		labels = append(labels, label)
 		pattern.WriteString(`(.+?)`)
 
@@ -70,19 +115,39 @@ func extractFacets(template, logLine string, cfg Config) map[string]string {
 
 	re, err := regexp.Compile(pattern.String())
 	if err != nil {
-		return facets
+		return emptyFacetExtractor
 	}
 
-	m := re.FindStringSubmatch(logLine)
+	return &facetExtractor{
+		re:             re,
+		labels:         labels,
+		hasNamedLabels: true,
+	}
+}
+
+// extractFacets executes a cluster's precompiled facetExtractor against the
+// original, unmasked logLine after applying precompiled extraDelimiters,
+// returning lowercased-key facets for every non-wildcard placeholder.
+func extractFacets(extractor *facetExtractor, logLine string, extraDelimiters []*regexp.Regexp) map[string]string {
+	if extractor == nil || !extractor.hasNamedLabels || extractor.re == nil {
+		return map[string]string{}
+	}
+
+	for _, re := range extraDelimiters {
+		logLine = re.ReplaceAllString(logLine, " ")
+	}
+
+	m := extractor.re.FindStringSubmatch(logLine)
 	if m == nil {
-		return facets
+		return map[string]string{}
 	}
 
-	for i, label := range labels {
+	facets := make(map[string]string, len(extractor.labels))
+	for i, label := range extractor.labels {
 		if label == "*" {
 			continue
 		}
-		facets[strings.ToLower(label)] = m[i+1]
+		facets[label] = m[i+1]
 	}
 	return facets
 }

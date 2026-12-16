@@ -2,6 +2,7 @@ package drain3
 
 import (
 	"fmt"
+	"regexp"
 	"sync"
 )
 
@@ -26,10 +27,11 @@ import (
 // internal/services/clustering) run many goroutines calling Match()
 // concurrently against the very tree Train() is also updating, safely.
 type Miner struct {
-	mu     sync.RWMutex
-	cfg    Config
-	masker *masker
-	tree   *tree
+	mu              sync.RWMutex
+	cfg             Config
+	extraDelimiters []*regexp.Regexp
+	masker          *masker
+	tree            *tree
 }
 
 // NewMiner constructs a Miner from cfg, validating Depth (must be >= 3,
@@ -54,9 +56,10 @@ func NewMiner(cfg Config) (*Miner, error) {
 	}
 
 	return &Miner{
-		cfg:    cfg,
-		masker: newMasker(cfg.MaskingInstructions, cfg.MaskPrefix, cfg.MaskSuffix),
-		tree:   newTree(cfg),
+		cfg:             cfg,
+		extraDelimiters: compileExtraDelimiters(cfg.ExtraDelimiters),
+		masker:          newMasker(cfg.MaskingInstructions, cfg.MaskPrefix, cfg.MaskSuffix),
+		tree:            newTree(cfg),
 	}, nil
 }
 
@@ -80,7 +83,7 @@ func (m *Miner) Train(logLine string) (clusterID int, template string, facets ma
 	masked := m.masker.mask(logLine)
 	cluster, _ := m.tree.addLogMessage(masked)
 	template = cluster.Template()
-	facets = extractFacets(template, logLine, m.cfg)
+	facets = extractFacets(cluster.facets, logLine, m.extraDelimiters)
 
 	return cluster.ID, template, facets
 }
@@ -103,7 +106,7 @@ func (m *Miner) Match(logLine string) (clusterID int, template string, facets ma
 		return 0, "", nil, false
 	}
 	template = cluster.Template()
-	facets = extractFacets(template, logLine, m.cfg)
+	facets = extractFacets(cluster.facets, logLine, m.extraDelimiters)
 
 	return cluster.ID, template, facets, true
 }
