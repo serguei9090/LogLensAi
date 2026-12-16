@@ -39,11 +39,6 @@ func MountStreamChat(mux *http.ServeMux, a *app.App, provider graph.Provider, to
 // client is already gone.
 func streamChatHandler(a *app.App, provider graph.Provider, tools *graph.ToolRegistry) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		applyCORS(w)
-		if r.Method == http.MethodOptions {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
 		if r.Method != http.MethodPost {
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 			return

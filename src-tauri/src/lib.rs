@@ -11,7 +11,10 @@ pub fn run() {
     .plugin(tauri_plugin_dialog::init())
     .plugin(tauri_plugin_mcp_bridge::init())
     .manage(SidecarManager::new())
-    .invoke_handler(tauri::generate_handler![bridge::dispatch_sidecar])
+    .invoke_handler(tauri::generate_handler![
+      bridge::dispatch_sidecar,
+      bridge::get_sidecar_token
+    ])
     .setup(|app| {
       let manager = app.state::<SidecarManager>();
       manager.spawn(app.handle())?;

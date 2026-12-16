@@ -43,6 +43,32 @@ export function setBridgeInitialized(initialized: boolean) {
 }
 
 /**
+ * Resolves the bearer token for authenticating HTTP requests to the sidecar:
+ * - Desktop mode (Tauri): retrieves the per-process random token via Tauri IPC.
+ * - Standalone web mode: reads VITE_SIDECAR_API_TOKEN from Vite env.
+ */
+export async function getSidecarApiToken(): Promise<string> {
+  const forceWeb = import.meta.env.VITE_APP_MODE === "web";
+  if (!forceWeb && isTauriRuntime()) {
+    const { invoke } = await import("@tauri-apps/api/core");
+    const token = await invoke<string>("get_sidecar_token");
+    return token?.trim() ?? "";
+  }
+  return import.meta.env.VITE_SIDECAR_API_TOKEN?.trim() ?? "";
+}
+
+/**
+ * Builds HTTP Authorization headers for sidecar requests when a bearer token is available.
+ */
+export async function getSidecarAuthHeaders(): Promise<Record<string, string>> {
+  const token = await getSidecarApiToken();
+  if (!token) {
+    return {};
+  }
+  return { Authorization: `Bearer ${token}` };
+}
+
+/**
  * Dispatches a JSON-RPC request to the Python sidecar.
  *
  * - **Desktop mode (Tauri)**: Routes via the Rust bridge using `invoke("dispatch_sidecar")`.
@@ -83,9 +109,13 @@ export async function callSidecar<T>(
       response = JSON.parse(responseStr);
     } else {
       // Web mode: call sidecar HTTP endpoint directly
+      const authHeaders = await getSidecarAuthHeaders();
       const httpResp = await fetch(SIDECAR_URL, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...authHeaders,
+        },
         body: JSON.stringify(rpcReq),
       });
 

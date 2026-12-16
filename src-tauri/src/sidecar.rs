@@ -6,13 +6,34 @@ use tauri_plugin_shell::ShellExt;
 
 pub struct SidecarManager {
     child: Arc<Mutex<Option<Child>>>,
+    api_token: Arc<Mutex<Option<String>>>,
+}
+
+fn generate_api_token() -> Result<String, String> {
+    let mut bytes = [0u8; 32];
+    getrandom::getrandom(&mut bytes)
+        .map_err(|e| format!("Failed to generate sidecar API token: {}", e))?;
+    Ok(bytes.iter().map(|b| format!("{:02x}", b)).collect())
 }
 
 impl SidecarManager {
     pub fn new() -> Self {
         Self {
             child: Arc::new(Mutex::new(Option::None)),
+            api_token: Arc::new(Mutex::new(Option::None)),
         }
+    }
+
+    pub fn get_api_token(&self, app: &AppHandle) -> Result<String, String> {
+        if let Some(token) = self.api_token.lock().unwrap().clone() {
+            return Ok(token);
+        }
+        self.spawn(app)?;
+        self.api_token
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or_else(|| "Sidecar API token unavailable".to_string())
     }
 
     pub fn spawn(&self, app: &AppHandle) -> Result<(), String> {
@@ -20,6 +41,8 @@ impl SidecarManager {
         if child_guard.is_some() {
             return Ok(());
         }
+
+        let token = generate_api_token()?;
 
         // Determine if we are in dev mode or prod
         // In dev: run fresh Go source (go run ./cmd/sidecar) so code changes are always live
@@ -41,6 +64,7 @@ impl SidecarManager {
         };
 
         let child = cmd
+            .env("LOGLENS_API_TOKEN", &token)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
@@ -48,6 +72,7 @@ impl SidecarManager {
             .map_err(|e| format!("Failed to spawn sidecar (CWD: {:?}): {}", std::env::current_dir(), e))?;
 
         *child_guard = Some(child);
+        *self.api_token.lock().unwrap() = Some(token);
         Ok(())
     }
 
@@ -103,5 +128,22 @@ impl SidecarManager {
         }
 
         Ok(line)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::generate_api_token;
+
+    #[test]
+    fn generates_64_char_unique_hex_tokens() {
+        let t1 = generate_api_token().expect("token 1");
+        let t2 = generate_api_token().expect("token 2");
+
+        assert_eq!(t1.len(), 64);
+        assert_eq!(t2.len(), 64);
+        assert!(t1.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')));
+        assert!(t2.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')));
+        assert_ne!(t1, t2);
     }
 }

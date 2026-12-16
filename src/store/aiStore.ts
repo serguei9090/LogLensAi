@@ -1,4 +1,4 @@
-import { SIDECAR_BASE_URL, callSidecar } from "@/lib/hooks/useSidecarBridge";
+import { SIDECAR_BASE_URL, callSidecar, getSidecarAuthHeaders } from "@/lib/hooks/useSidecarBridge";
 import { toast } from "sonner";
 import { create } from "zustand";
 
@@ -309,11 +309,13 @@ export const useAiStore = create<AiStore>((set, get) => ({
         ? `Dashboard Insight ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
         : undefined;
 
+      const authHeaders = await getSidecarAuthHeaders();
       const response = await fetch(`${SIDECAR_BASE_URL}/api/stream_chat`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Accept: "text/event-stream",
+          ...authHeaders,
         },
         signal: controller.signal,
         body: JSON.stringify({
@@ -322,6 +324,10 @@ export const useAiStore = create<AiStore>((set, get) => ({
           session_name: params.session_name || defaultName,
         }),
       });
+
+      if (!response.ok) {
+        throw new Error(`Sidecar HTTP Error: ${response.status} ${response.statusText}`);
+      }
 
       if (!response.body) {
         throw new Error("No readable stream available");

@@ -80,17 +80,28 @@ func main() {
 
 	log.Printf("sidecar: registered %d RPC methods", registry.Len())
 
-	// buildMux assembles the same /rpc handler NewHTTPHandler/ListenAndServe
-	// always built, plus (when AI wiring succeeded) the /api/stream_chat SSE
-	// route -- used by every HTTP-serving code path below (--http/--dev, and
-	// --with-http's background server) so stream_chat is available whenever
-	// /rpc is.
-	buildMux := func() *http.ServeMux {
+	// buildHTTPHandler assembles the /rpc handler plus (when AI wiring
+	// succeeded) the /api/stream_chat SSE route, and wraps the entire mux with
+	// strict Origin allowlisting and Bearer token authentication.
+	buildHTTPHandler := func() http.Handler {
+		token, generated, tokenErr := rpc.LoadOrGenerateAPIToken()
+		if tokenErr != nil {
+			log.Fatalf("sidecar: failed to initialize HTTP API token: %v", tokenErr)
+		}
+		if generated {
+			log.Printf("sidecar: HTTP API auth enabled with ephemeral token (set %s for external clients)", rpc.EnvAPIToken)
+		} else {
+			log.Printf("sidecar: HTTP API auth enabled using %s", rpc.EnvAPIToken)
+		}
+
 		mux := rpc.NewHTTPHandler(registry)
 		if aiWiring != nil {
 			rpc.MountStreamChat(mux, application, aiWiring.Provider, aiWiring.Tools)
 		}
-		return mux
+		return rpc.WithHTTPSecurity(mux, rpc.HTTPSecurityConfig{
+			APIToken:       token,
+			AllowedOrigins: rpc.ResolveAllowedOrigins(os.Getenv(rpc.EnvAllowedOrigins)),
+		})
 	}
 
 	useHTTP := *httpFlag || *devFlag
@@ -98,8 +109,9 @@ func main() {
 	switch {
 	case useHTTP:
 		addr := fmt.Sprintf("127.0.0.1:%d", *port)
+		handler := buildHTTPHandler()
 		log.Printf("rpc: HTTP server listening on %s", addr)
-		if err := http.ListenAndServe(addr, buildMux()); err != nil {
+		if err := http.ListenAndServe(addr, handler); err != nil {
 			log.Fatalf("sidecar: HTTP server failed: %v", err)
 		}
 	default:
@@ -109,9 +121,10 @@ func main() {
 
 		if *withHTTP {
 			addr := fmt.Sprintf("127.0.0.1:%d", *port)
+			handler := buildHTTPHandler()
 			go func() {
 				log.Printf("rpc: HTTP server listening on %s", addr)
-				if err := http.ListenAndServe(addr, buildMux()); err != nil {
+				if err := http.ListenAndServe(addr, handler); err != nil {
 					log.Printf("sidecar: background HTTP server stopped: %v", err)
 				}
 			}()
