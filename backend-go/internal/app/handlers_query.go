@@ -45,13 +45,30 @@ func buildFilterClause(field, op, value string) (string, any) {
 	}
 }
 
+// isValidFacetKey returns true iff key is non-empty and consists solely of
+// ASCII alphanumerics, underscores, dots, or hyphens (^[A-Za-z0-9_.-]+$).
+func isValidFacetKey(key string) bool {
+	if key == "" {
+		return false
+	}
+	for i := 0; i < len(key); i++ {
+		c := key[i]
+		isAlpha := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+		isDigit := c >= '0' && c <= '9'
+		if !isAlpha && !isDigit && c != '_' && c != '.' && c != '-' {
+			return false
+		}
+	}
+	return true
+}
+
 // parseFilters mirrors api.py's App._parse_filters / _process_single_filter:
 // filters sharing the same resolved SQL field are OR'd together within their
 // group, and every group is AND'd into the final WHERE clause.
 func parseFilters(filters []models.LogFilter) ([]string, []any) {
 	type item struct {
 		clause string
-		param  any
+		params []any
 	}
 	groups := make(map[string][]item)
 	var order []string
@@ -66,11 +83,19 @@ func parseFilters(filters []models.LogFilter) ([]string, []any) {
 		}
 
 		var fieldSQL string
+		var groupKey string
+		var fieldParams []any
 		if strings.HasPrefix(f.Field, "facets.") {
 			facetKey := strings.TrimPrefix(f.Field, "facets.")
-			fieldSQL = "json_extract_string(l.facets, '$." + facetKey + "')"
+			if !isValidFacetKey(facetKey) {
+				continue
+			}
+			fieldSQL = "json_extract_string(l.facets, ?)"
+			groupKey = "facets." + facetKey
+			fieldParams = []any{fmt.Sprintf(`$."%s"`, facetKey)}
 		} else if allowedFilterFields[f.Field] {
 			fieldSQL = "l." + f.Field
+			groupKey = fieldSQL
 		} else {
 			continue
 		}
@@ -79,10 +104,14 @@ func parseFilters(filters []models.LogFilter) ([]string, []any) {
 		if clause == "" {
 			continue
 		}
-		if _, ok := groups[fieldSQL]; !ok {
-			order = append(order, fieldSQL)
+		itemParams := make([]any, 0, len(fieldParams)+1)
+		itemParams = append(itemParams, fieldParams...)
+		itemParams = append(itemParams, param)
+
+		if _, ok := groups[groupKey]; !ok {
+			order = append(order, groupKey)
 		}
-		groups[fieldSQL] = append(groups[fieldSQL], item{clause, param})
+		groups[groupKey] = append(groups[groupKey], item{clause, itemParams})
 	}
 
 	var whereClauses []string
@@ -92,7 +121,7 @@ func parseFilters(filters []models.LogFilter) ([]string, []any) {
 		clauses := make([]string, len(items))
 		for i, it := range items {
 			clauses[i] = it.clause
-			params = append(params, it.param)
+			params = append(params, it.params...)
 		}
 		if len(clauses) > 1 {
 			whereClauses = append(whereClauses, "("+strings.Join(clauses, " OR ")+")")
