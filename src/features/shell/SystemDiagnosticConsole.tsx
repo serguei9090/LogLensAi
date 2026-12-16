@@ -185,12 +185,13 @@ export function SystemDiagnosticConsole() {
                       <Button
                         variant="ghost"
                         size="icon"
+                        aria-label="Copy diagnostic log entry"
                         onClick={() => {
                           navigator.clipboard.writeText(
                             JSON.stringify({ ...log, data: log.data }, null, 2),
                           );
                         }}
-                        className="h-6 w-6 text-text-muted hover:text-primary hover:bg-primary/10 rounded-md opacity-0 group-hover:opacity-100 transition-all"
+                        className="h-6 w-6 text-text-muted hover:text-primary hover:bg-primary/10 rounded-md opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 transition-all"
                       >
                         <Terminal className="size-3" />
                       </Button>

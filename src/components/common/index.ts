@@ -1,7 +1,8 @@
 export { DecryptedText } from "./DecryptedText";
 export { GridPattern } from "./GridPattern";
 export { HelpTooltip } from "./HelpTooltip";
-export { IconButton } from "./IconButton";
+export { HoverActionBar, type HoverActionBarProps } from "./HoverActionBar";
+export { IconButton, type IconButtonProps } from "./IconButton";
 export { IngestionProgressBadge } from "./IngestionProgressBadge";
 export { LogLevelBadge } from "./LogLevelBadge";
 export { MarkdownContent } from "./MarkdownContent";

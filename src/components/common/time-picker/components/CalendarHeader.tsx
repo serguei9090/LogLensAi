@@ -44,8 +44,9 @@ export function CalendarHeader({
         onClick={onPrev}
         disabled={!onPrev}
         aria-hidden={!onPrev}
+        aria-label="Previous month"
         className={[
-          "h-8 w-8 rounded-md border flex items-center justify-center transition-all",
+          "h-8 w-8 rounded-md border flex items-center justify-center transition-all focus-ring",
           showPrev
             ? "bg-black/30 border-border/20 text-text-muted hover:text-text-primary hover:bg-white/10"
             : "border-transparent text-transparent pointer-events-none select-none",
@@ -59,7 +60,7 @@ export function CalendarHeader({
         type="button"
         onClick={isClickable ? onToggleView : undefined}
         className={[
-          "flex items-center justify-center gap-1.5 px-2 py-1 rounded-md text-sm font-semibold transition-colors flex-1",
+          "flex items-center justify-center gap-1.5 px-2 py-1 rounded-md text-sm font-semibold transition-colors flex-1 focus-ring",
           isClickable
             ? "hover:bg-white/8 hover:text-primary group cursor-pointer"
             : "cursor-default text-text-muted",
@@ -76,8 +77,9 @@ export function CalendarHeader({
         onClick={onNext}
         disabled={!onNext}
         aria-hidden={!onNext}
+        aria-label="Next month"
         className={[
-          "h-8 w-8 rounded-md border flex items-center justify-center transition-all",
+          "h-8 w-8 rounded-md border flex items-center justify-center transition-all focus-ring",
           showNext
             ? "bg-black/30 border-border/20 text-text-muted hover:text-text-primary hover:bg-white/10"
             : "border-transparent text-transparent pointer-events-none select-none",

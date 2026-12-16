@@ -8,6 +8,8 @@ import { type HierarchyNode, useWorkspaceStore } from "@/store/workspaceStore";
 import { ChevronDown, ChevronRight, Folder, FolderPlus, Pencil, Trash2 } from "lucide-react";
 import { memo, useState } from "react";
 import { ConfirmationDialog } from "./ConfirmationDialog";
+import { HoverActionBar } from "./HoverActionBar";
+import { IconButton } from "./IconButton";
 import { SourceItem } from "./SourceItem";
 
 interface HierarchyTreeProps {
@@ -133,6 +135,7 @@ function HierarchyTreeImpl({
             {isAddingFolder && (
               <div className="flex items-center gap-1 px-2 py-1">
                 <input
+                  aria-label="New folder name"
                   value={folderName}
                   onChange={(e) => setFolderName(e.target.value)}
                   onBlur={() => {
@@ -150,7 +153,7 @@ function HierarchyTreeImpl({
                       setIsAddingFolder(false);
                     }
                   }}
-                  className="flex-1 bg-black/20 border border-border-subtle rounded px-1.5 py-0.5 text-xs outline-none text-text-primary"
+                  className="flex-1 bg-black/20 border border-border-subtle rounded px-1.5 py-0.5 text-xs focus-ring text-text-primary"
                 />
               </div>
             )}
@@ -197,6 +200,7 @@ function HierarchyTreeImpl({
         {renamingFolderId === node.id ? (
           <div className="px-2 py-1">
             <input
+              aria-label="Rename folder"
               value={renameFolderValue}
               onChange={(e) => setRenameFolderValue(e.target.value)}
               onBlur={() => handleRenameFolder(node.id)}
@@ -208,7 +212,7 @@ function HierarchyTreeImpl({
                   setRenamingFolderId(null);
                 }
               }}
-              className="w-full bg-black/40 border border-primary/30 rounded px-1.5 py-0.5 text-xs text-text-primary outline-none"
+              className="w-full bg-black/40 border border-primary/30 rounded px-1.5 py-0.5 text-xs text-text-primary focus-ring"
             />
           </div>
         ) : (
@@ -216,7 +220,7 @@ function HierarchyTreeImpl({
             <button
               type="button"
               onClick={() => setIsExpanded(!isExpanded)}
-              className="p-1 hover:bg-white/5 rounded transition-colors shrink-0"
+              className="p-1 hover:bg-white/5 rounded transition-colors shrink-0 focus-ring"
               aria-label={isExpanded ? "Collapse Folder" : "Expand Folder"}
             >
               {isExpanded ? (
@@ -232,7 +236,7 @@ function HierarchyTreeImpl({
                 onNavSelect("investigation");
               }}
               className={cn(
-                "flex items-center gap-1.5 flex-1 overflow-hidden transition-colors py-1 cursor-pointer text-left",
+                "flex items-center gap-1.5 flex-1 overflow-hidden transition-colors py-1 cursor-pointer text-left rounded focus-ring",
                 isNavActive && activeFolderId === node.id ? "text-primary font-medium" : "",
               )}
             >
@@ -244,27 +248,29 @@ function HierarchyTreeImpl({
               />
               <span className="truncate flex-1 min-w-0">{node.name}</span>
             </button>
-            <div className="hidden group-hover:flex items-center gap-0.5 shrink-0">
-              <Button
+            <HoverActionBar mode="compact" className="gap-0.5 shrink-0">
+              <IconButton
+                icon={<Pencil className="h-3 w-3" />}
+                label={`Rename ${node.name}`}
                 variant="ghost"
-                size="icon"
+                size="icon-xs"
+                showTooltip={false}
                 onClick={() => {
                   setRenamingFolderId(node.id);
                   setRenameFolderValue(node.name);
                 }}
                 className="h-6 w-6 text-text-muted hover:text-primary transition-colors"
-              >
-                <Pencil className="h-3 w-3" />
-              </Button>
-              <Button
+              />
+              <IconButton
+                icon={<Trash2 className="h-3 w-3" />}
+                label={`Delete ${node.name}`}
                 variant="ghost"
-                size="icon"
+                size="icon-xs"
+                showTooltip={false}
                 onClick={() => setDeleteTarget({ id: node.id, type: "folder", name: node.name })}
                 className="h-6 w-6 text-error/80 hover:text-error transition-colors"
-              >
-                <Trash2 className="h-3 w-3" />
-              </Button>
-            </div>
+              />
+            </HoverActionBar>
           </div>
         )}
       </DroppableArea>

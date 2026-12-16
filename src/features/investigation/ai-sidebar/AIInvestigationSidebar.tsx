@@ -310,7 +310,8 @@ export function AIInvestigationSidebar({
           <div className="min-w-0">
             {isEditingTitle ? (
               <input
-                className="bg-bg-surface border border-primary/30 rounded px-2 py-0.5 text-sm font-bold text-text-primary focus:outline-none w-full"
+                aria-label="Edit session title"
+                className="bg-bg-surface border border-primary/30 rounded px-2 py-0.5 text-sm font-bold text-text-primary focus-ring w-full"
                 value={editedTitle}
                 onChange={(e) => setEditedTitle(e.target.value)}
                 onBlur={handleRename}
@@ -332,7 +333,7 @@ export function AIInvestigationSidebar({
                 <h2 className="text-sm font-bold text-text-primary leading-tight truncate">
                   {displayTitle}
                 </h2>
-                <Pencil className="h-3 w-3 text-text-muted opacity-0 group-hover/title:opacity-100 transition-opacity hover:text-primary" />
+                <Pencil className="h-3 w-3 text-text-muted opacity-0 group-hover/title:opacity-100 group-focus-visible/title:opacity-100 group-focus-within/title:opacity-100 transition-opacity hover:text-primary" />
               </Button>
             )}
             <p className="text-xs text-text-muted uppercase tracking-widest opacity-60 font-medium">

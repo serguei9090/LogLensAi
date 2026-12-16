@@ -41,23 +41,29 @@ export function SaveCheckpointModal({
 
         <div className="space-y-3 py-2">
           <div className="space-y-1">
-            <label className="text-xs font-mono text-text-muted">Author</label>
+            <label htmlFor="checkpoint-author" className="text-xs font-mono text-text-muted">
+              Author
+            </label>
             <input
+              id="checkpoint-author"
               type="text"
               value={checkpointAuthor}
               onChange={(e) => onAuthorChange(e.target.value)}
-              className="w-full h-9 px-3 rounded-lg text-xs bg-bg-app border border-border text-text-primary"
+              className="w-full h-9 px-3 rounded-lg text-xs bg-bg-app border border-border text-text-primary focus-ring"
             />
           </div>
 
           <div className="space-y-1">
-            <label className="text-xs font-mono text-text-muted">Change Description</label>
+            <label htmlFor="checkpoint-desc" className="text-xs font-mono text-text-muted">
+              Change Description
+            </label>
             <input
+              id="checkpoint-desc"
               type="text"
               placeholder="e.g. Refined auth deadlock categories"
               value={checkpointDesc}
               onChange={(e) => onDescChange(e.target.value)}
-              className="w-full h-9 px-3 rounded-lg text-xs bg-bg-app border border-border text-text-primary"
+              className="w-full h-9 px-3 rounded-lg text-xs bg-bg-app border border-border text-text-primary focus-ring"
             />
           </div>
         </div>

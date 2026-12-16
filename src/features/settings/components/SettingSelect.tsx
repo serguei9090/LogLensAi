@@ -158,6 +158,7 @@ export function SettingSelect({
       <button
         id={id}
         type="button"
+        // biome-ignore lint/a11y/useSemanticElements: Custom searchable combobox cannot use native <select>
         role="combobox"
         aria-haspopup="listbox"
         aria-expanded={isOpen}
@@ -165,7 +166,7 @@ export function SettingSelect({
         aria-label={displayLabel}
         onClick={() => setIsOpen((prev) => !prev)}
         className={cn(
-          "w-full h-10 pl-4 pr-10 rounded-xl text-sm bg-bg-surface border text-text-primary text-left transition-all cursor-pointer flex items-center justify-between select-none relative",
+          "w-full h-10 pl-4 pr-10 rounded-xl text-sm bg-bg-surface border text-text-primary text-left transition-all cursor-pointer flex items-center justify-between select-none relative focus-ring",
           isOpen ? "border-primary ring-2 ring-primary/20" : "border-border hover:border-border/80",
         )}
       >
@@ -178,6 +179,7 @@ export function SettingSelect({
       {isOpen && (
         <div
           id={listboxId}
+          // biome-ignore lint/a11y/useSemanticElements: Custom searchable listbox paired with combobox
           role="listbox"
           tabIndex={-1}
           className="absolute top-[calc(100%+4px)] left-0 w-full z-50 rounded-xl border border-border bg-[#141716] shadow-2xl overflow-hidden animate-in fade-in-50 zoom-in-95 duration-150 flex flex-col"
@@ -193,7 +195,7 @@ export function SettingSelect({
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder={searchPlaceholder}
                   aria-label={searchPlaceholder}
-                  className="w-full h-8 pl-8 pr-7 text-xs rounded-lg bg-bg-surface border border-border text-text-primary placeholder:text-text-muted/40 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary/20 transition-all"
+                  className="w-full h-8 pl-8 pr-7 text-xs rounded-lg bg-bg-surface border border-border text-text-primary placeholder:text-text-muted/40 focus-ring transition-all"
                 />
                 {searchQuery && (
                   <button
@@ -251,6 +253,7 @@ export function SettingSelect({
                 <button
                   key={opt.value}
                   type="button"
+                  // biome-ignore lint/a11y/useSemanticElements: Custom option inside searchable listbox
                   role="option"
                   aria-selected={isSelected}
                   onClick={() => {
@@ -259,7 +262,7 @@ export function SettingSelect({
                   }}
                   onMouseEnter={() => setHighlightedIndex(idx)}
                   className={cn(
-                    "w-full px-3 py-2 text-xs rounded-lg text-left transition-colors flex items-center justify-between cursor-pointer group outline-none",
+                    "w-full px-3 py-2 text-xs rounded-lg text-left transition-colors flex items-center justify-between cursor-pointer group focus-ring",
                     isSelected
                       ? "bg-primary/15 text-primary font-medium"
                       : isHighlighted

@@ -24,7 +24,7 @@ export function JsonEditorTab({ jsonText, jsonError, onJsonChange }: Readonly<Js
         value={jsonText}
         onChange={(e) => onJsonChange(e.target.value)}
         rows={18}
-        className="w-full font-mono text-xs p-4 rounded-xl bg-bg-surface border border-border text-text-primary focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary/20 transition-all resize-y leading-relaxed"
+        className="w-full font-mono text-xs p-4 rounded-xl bg-bg-surface border border-border text-text-primary focus-ring transition-all resize-y leading-relaxed"
         spellCheck={false}
       />
     </div>

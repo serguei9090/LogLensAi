@@ -141,8 +141,9 @@ export function FilterBuilder({ filters, onChange }: FilterBuilderProps) {
               />
               <button
                 type="button"
+                aria-label="Add filter"
                 onClick={handleAdd}
-                className="h-8 w-8 rounded-md bg-emerald-600 hover:bg-emerald-500 flex items-center justify-center transition-colors shrink-0"
+                className="h-8 w-8 rounded-md bg-emerald-600 hover:bg-emerald-500 flex items-center justify-center transition-colors shrink-0 focus-ring"
               >
                 <Plus className="h-4 w-4 text-white" />
               </button>
@@ -167,28 +168,30 @@ export function FilterBuilder({ filters, onChange }: FilterBuilderProps) {
                   key={f.id}
                   className="flex items-center gap-2 bg-zinc-800/60 rounded-md px-2 py-1.5 group/f"
                 >
-                  <div className="flex flex-col opacity-0 group-hover/f:opacity-100 transition-opacity">
+                  <div className="flex flex-col opacity-0 group-hover/f:opacity-100 group-focus-within/f:opacity-100 focus-within:opacity-100 transition-opacity">
                     <button
                       type="button"
+                      aria-label={`Move filter ${f.field} up`}
                       disabled={i === 0}
                       onClick={() => {
                         const newF = [...filters];
                         [newF[i - 1], newF[i]] = [newF[i], newF[i - 1]];
                         onChange(newF);
                       }}
-                      className="text-xs text-zinc-500 hover:text-emerald-400 disabled:opacity-0 leading-none"
+                      className="text-xs text-zinc-500 hover:text-emerald-400 disabled:opacity-0 leading-none focus-ring rounded"
                     >
                       ▲
                     </button>
                     <button
                       type="button"
+                      aria-label={`Move filter ${f.field} down`}
                       disabled={i === filters.length - 1}
                       onClick={() => {
                         const newF = [...filters];
                         [newF[i + 1], newF[i]] = [newF[i], newF[i + 1]];
                         onChange(newF);
                       }}
-                      className="text-xs text-zinc-500 hover:text-emerald-400 disabled:opacity-0 leading-none"
+                      className="text-xs text-zinc-500 hover:text-emerald-400 disabled:opacity-0 leading-none focus-ring rounded"
                     >
                       ▼
                     </button>
@@ -200,8 +203,9 @@ export function FilterBuilder({ filters, onChange }: FilterBuilderProps) {
                   <span className="text-xs text-zinc-200 font-mono flex-1 truncate">{f.value}</span>
                   <button
                     type="button"
+                    aria-label={`Remove filter ${f.field} ${f.value}`}
                     onClick={() => handleRemove(f.id)}
-                    className="text-zinc-600 hover:text-red-400 transition-colors shrink-0"
+                    className="text-zinc-600 hover:text-red-400 transition-colors shrink-0 focus-ring rounded"
                   >
                     <X className="h-3 w-3" />
                   </button>

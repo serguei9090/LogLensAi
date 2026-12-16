@@ -46,7 +46,7 @@ export function IngestionSettingsSection({
               <input
                 id="syslog_port"
                 type="number"
-                className="w-20 h-8 rounded-lg bg-bg-surface border border-border text-center text-xs text-text-primary focus:outline-none focus:border-primary transition-all"
+                className="w-20 h-8 rounded-lg bg-bg-surface border border-border text-center text-xs text-text-primary focus-ring transition-all"
                 value={settings.ingestion_syslog_port}
                 onChange={(e) =>
                   update("ingestion_syslog_port", Number.parseInt(e.target.value, 10), false)
@@ -79,7 +79,7 @@ export function IngestionSettingsSection({
               <input
                 id="http_port"
                 type="number"
-                className="w-20 h-8 rounded-lg bg-bg-surface border border-border text-center text-xs text-text-primary focus:outline-none focus:border-primary transition-all"
+                className="w-20 h-8 rounded-lg bg-bg-surface border border-border text-center text-xs text-text-primary focus-ring transition-all"
                 value={settings.ingestion_http_port}
                 onChange={(e) =>
                   update("ingestion_http_port", Number.parseInt(e.target.value, 10), false)

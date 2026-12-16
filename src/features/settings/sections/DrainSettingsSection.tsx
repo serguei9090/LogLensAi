@@ -270,11 +270,12 @@ export function DrainSettingsSection({
                       <Button
                         variant="ghost"
                         size="icon-sm"
+                        aria-label={`Delete mask ${mask.label || idx + 1}`}
                         onClick={() => {
                           const newMasks = settings.drain_masks.filter((_, i) => i !== idx);
                           update("drain_masks", newMasks);
                         }}
-                        className="opacity-0 group-hover:opacity-100 p-1.5 text-text-muted hover:text-red-400 transition-all cursor-pointer"
+                        className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 p-1.5 text-text-muted hover:text-red-400 transition-all cursor-pointer"
                       >
                         <Trash2 className="size-3.5" />
                       </Button>

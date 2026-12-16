@@ -12,7 +12,7 @@ export function HelpTooltip({ content, className }: Readonly<HelpTooltipProps>) 
       <Tooltip>
         <TooltipTrigger
           type="button"
-          className="inline-flex items-center justify-center p-0.5 rounded-md hover:bg-bg-surface-bright text-text-muted hover:text-text-primary transition-colors focus:outline-none cursor-help"
+          className="inline-flex items-center justify-center p-0.5 rounded-md hover:bg-bg-surface-bright text-text-muted hover:text-text-primary transition-colors cursor-help"
           aria-label="Help information"
         >
           <HelpCircle className={`h-4 w-4 ${className || ""}`} />

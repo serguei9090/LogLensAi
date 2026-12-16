@@ -85,7 +85,7 @@ export function ModelDropdownMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        className="h-7 px-2 gap-1.5 text-xs text-text-secondary hover:text-text-primary bg-bg-surface/50 hover:bg-bg-surface border border-border-subtle/60 rounded-lg max-w-[210px] flex items-center justify-between font-normal shrink-0 cursor-pointer outline-none transition-colors"
+        className="h-7 px-2 gap-1.5 text-xs text-text-secondary hover:text-text-primary bg-bg-surface/50 hover:bg-bg-surface border border-border-subtle/60 rounded-lg max-w-[210px] flex items-center justify-between font-normal shrink-0 cursor-pointer focus-ring transition-colors"
         title={`Provider: ${currentProvider} | Model: ${currentModel}`}
       >
         <span className="truncate text-xs font-medium font-mono text-text-primary">
@@ -222,7 +222,7 @@ export function ModelDropdownMenu({
                         value={modelSearchQuery}
                         onChange={(e) => setModelSearchQuery(e.target.value)}
                         placeholder="Search models..."
-                        className="w-full h-7 pl-7 pr-6 text-xs rounded-lg bg-bg-app border border-border-subtle/80 text-text-primary placeholder:text-text-muted/40 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary/20 transition-all"
+                        className="w-full h-7 pl-7 pr-6 text-xs rounded-lg bg-bg-app border border-border-subtle/80 text-text-primary placeholder:text-text-muted/40 focus-ring transition-all"
                         onClick={(e) => e.stopPropagation()}
                         onKeyDown={(e) => e.stopPropagation()}
                       />

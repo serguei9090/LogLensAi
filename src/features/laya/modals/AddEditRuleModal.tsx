@@ -58,22 +58,28 @@ export function AddEditRuleModal({
 
         <div className="space-y-4 py-3">
           <div className="space-y-1.5">
-            <label className="text-xs font-mono text-text-muted">Rule Identifier</label>
+            <label htmlFor="laya-rule-name" className="text-xs font-mono text-text-muted">
+              Rule Identifier
+            </label>
             <input
+              id="laya-rule-name"
               type="text"
               placeholder="e.g. subsystem_failure"
               value={ruleName}
               onChange={(e) => onRuleNameChange(e.target.value)}
-              className="w-full h-9 px-3 rounded-lg text-xs bg-bg-app border border-border text-text-primary focus:outline-none focus:border-primary"
+              className="w-full h-9 px-3 rounded-lg text-xs bg-bg-app border border-border text-text-primary focus-ring"
             />
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-mono text-text-muted">Decision Primitive Type</label>
+            <label htmlFor="laya-rule-type" className="text-xs font-mono text-text-muted">
+              Decision Primitive Type
+            </label>
             <select
+              id="laya-rule-type"
               value={ruleType}
               onChange={(e) => onRuleTypeChange(e.target.value as QuestionType)}
-              className="w-full h-9 px-3 rounded-lg text-xs bg-bg-app border border-border text-text-primary focus:outline-none focus:border-primary cursor-pointer"
+              className="w-full h-9 px-3 rounded-lg text-xs bg-bg-app border border-border text-text-primary focus-ring cursor-pointer"
             >
               <option value="choice">Choice (Categorical classification)</option>
               <option value="score">Score (Ordinal rubric rating)</option>
@@ -82,40 +88,47 @@ export function AddEditRuleModal({
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-mono text-text-muted">Instruction Prompt</label>
+            <label htmlFor="laya-rule-instructions" className="text-xs font-mono text-text-muted">
+              Instruction Prompt
+            </label>
             <textarea
+              id="laya-rule-instructions"
               placeholder="e.g. Determine the primary subsystem responsible for this log event"
               value={ruleInstructions}
               onChange={(e) => onRuleInstructionsChange(e.target.value)}
               rows={2}
-              className="w-full p-2.5 rounded-lg text-xs bg-bg-app border border-border text-text-primary focus:outline-none focus:border-primary"
+              className="w-full p-2.5 rounded-lg text-xs bg-bg-app border border-border text-text-primary focus-ring"
             />
           </div>
 
           {ruleType === "choice" && (
             <div className="space-y-1.5">
-              <label className="text-xs font-mono text-text-muted">Options (comma-separated)</label>
+              <label htmlFor="laya-rule-options" className="text-xs font-mono text-text-muted">
+                Options (comma-separated)
+              </label>
               <input
+                id="laya-rule-options"
                 type="text"
                 placeholder="database, network, auth, disk_io, application"
                 value={ruleOptions}
                 onChange={(e) => onRuleOptionsChange(e.target.value)}
-                className="w-full h-9 px-3 rounded-lg text-xs bg-bg-app border border-border text-text-primary focus:outline-none focus:border-primary"
+                className="w-full h-9 px-3 rounded-lg text-xs bg-bg-app border border-border text-text-primary focus-ring"
               />
             </div>
           )}
 
           {ruleType === "score" && (
             <div className="space-y-1.5">
-              <label className="text-xs font-mono text-text-muted">
+              <label htmlFor="laya-rule-rubric" className="text-xs font-mono text-text-muted">
                 Rubric Scale Levels (comma-separated integers)
               </label>
               <input
+                id="laya-rule-rubric"
                 type="text"
                 placeholder="1, 2, 3, 4, 5"
                 value={ruleRubric}
                 onChange={(e) => onRuleRubricChange(e.target.value)}
-                className="w-full h-9 px-3 rounded-lg text-xs bg-bg-app border border-border text-text-primary focus:outline-none focus:border-primary"
+                className="w-full h-9 px-3 rounded-lg text-xs bg-bg-app border border-border text-text-primary focus-ring"
               />
             </div>
           )}

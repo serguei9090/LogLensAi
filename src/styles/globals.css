@@ -114,6 +114,17 @@
   box-sizing: border-box;
 }
 
+/* Shared accessible focus-visible ring utility backed by --ring token */
+.focus-ring {
+  outline: none;
+}
+
+.focus-ring:focus-visible {
+  outline: none;
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 50%, transparent);
+}
+
 /* Utility: break long unbroken strings (URLs, hashes, etc.) within chat bubbles */
 .overflow-wrap-anywhere {
   overflow-wrap: anywhere;

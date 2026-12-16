@@ -1,3 +1,4 @@
+import { HoverActionBar } from "@/components/common/HoverActionBar";
 import { cn } from "@/lib/utils";
 import type { LogSource } from "@/store/workspaceStore";
 import { Copy, Pencil, X } from "lucide-react";
@@ -102,7 +103,7 @@ export function WorkspaceTabs({
               onClick={() => onSelectSource(src.id)}
               title={src.path}
               className={cn(
-                "flex items-center gap-1.5 px-2 py-1.5 rounded text-xs font-semibold transition-all outline-none",
+                "flex items-center gap-1.5 px-2 py-1.5 rounded text-xs font-semibold transition-all focus-ring",
                 labelStyles,
               )}
             >
@@ -135,7 +136,8 @@ export function WorkspaceTabs({
                     }
                   }}
                   onBlur={() => handleConfirmRename(src.id)}
-                  className="bg-primary/20 border border-primary/30 rounded px-1.5 py-0.5 text-xs font-semibold text-primary outline-none w-[140px]"
+                  aria-label={`Rename ${label}`}
+                  className="bg-primary/20 border border-primary/30 rounded px-1.5 py-0.5 text-xs font-semibold text-primary focus-ring w-[140px]"
                   onClick={(e) => e.stopPropagation()}
                 />
               ) : (
@@ -144,7 +146,7 @@ export function WorkspaceTabs({
             </button>
 
             {/* Action Group */}
-            <div className="flex items-center gap-0.5 pr-1">
+            <HoverActionBar mode="opacity" alwaysVisible={isActive} className="gap-0.5 pr-1">
               {/* Rename button (for all tabs) */}
               {onRenameSource && editingId !== src.id && (
                 <button
@@ -155,8 +157,8 @@ export function WorkspaceTabs({
                     handleStartRename(src.id, label);
                   }}
                   className={cn(
-                    "opacity-0 group-hover:opacity-100 rounded-full p-0.5 transition-opacity hover:bg-white/10 focus:outline-none",
-                    isActive && "opacity-60 hover:opacity-100",
+                    "rounded-full p-0.5 transition-opacity hover:bg-white/10 focus-ring",
+                    isActive && "opacity-60 hover:opacity-100 focus-visible:opacity-100",
                   )}
                 >
                   <Pencil className="h-3 w-3" />
@@ -174,8 +176,8 @@ export function WorkspaceTabs({
                     onDuplicateSource(src);
                   }}
                   className={cn(
-                    "opacity-0 group-hover:opacity-100 rounded-full p-0.5 transition-opacity hover:bg-white/10 focus:outline-none",
-                    isActive && "opacity-60 hover:opacity-100",
+                    "rounded-full p-0.5 transition-opacity hover:bg-white/10 focus-ring",
+                    isActive && "opacity-60 hover:opacity-100 focus-visible:opacity-100",
                   )}
                 >
                   <Copy className="h-3 w-3" />
@@ -192,8 +194,8 @@ export function WorkspaceTabs({
                     onEditFusion(src.id);
                   }}
                   className={cn(
-                    "opacity-0 group-hover:opacity-100 rounded-full p-0.5 transition-opacity hover:bg-violet-500/20 focus:outline-none",
-                    isActive && "opacity-60 hover:opacity-100",
+                    "rounded-full p-0.5 transition-opacity hover:bg-violet-500/20 focus-ring",
+                    isActive && "opacity-60 hover:opacity-100 focus-visible:opacity-100",
                   )}
                 >
                   <span className="text-xs font-bold">⚙️</span>
@@ -210,14 +212,14 @@ export function WorkspaceTabs({
                     onRemoveSource(src.id);
                   }}
                   className={cn(
-                    "opacity-0 group-hover:opacity-100 rounded-full p-0.5 transition-opacity hover:bg-white/10 focus:outline-none",
-                    isActive && "opacity-60 hover:opacity-100",
+                    "rounded-full p-0.5 transition-opacity hover:bg-white/10 focus-ring",
+                    isActive && "opacity-60 hover:opacity-100 focus-visible:opacity-100",
                   )}
                 >
                   <X className="h-3 w-3" />
                 </button>
               )}
-            </div>
+            </HoverActionBar>
           </div>
         );
       })}

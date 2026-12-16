@@ -96,7 +96,8 @@ export function AIHistorySearchModal({ open, onOpenChange }: AIHistorySearchModa
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="absolute right-2 top-1/2 -translate-y-1/2 size-8 opacity-0 group-hover:opacity-100 text-text-muted hover:text-error hover:bg-error/10 rounded-lg shrink-0 transition-opacity z-10"
+                    aria-label={`Delete session ${session.name || session.session_id}`}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 size-8 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 text-text-muted hover:text-error hover:bg-error/10 rounded-lg shrink-0 transition-opacity z-10"
                     onClick={(e) => {
                       e.stopPropagation();
                       if (activeWorkspaceId) {

@@ -136,8 +136,7 @@ export function SlashCommandMenu({
   }, [selectedIndex, filteredItems.length]);
 
   return (
-    <div
-      role="region"
+    <section
       aria-label="Slash Skills Menu"
       className="absolute bottom-full mb-2 left-0 right-0 max-h-84 bg-[#101311]/98 border border-white/15 rounded-2xl shadow-[0_25px_60px_-15px_rgba(0,0,0,0.85)] backdrop-blur-3xl overflow-hidden z-50 flex flex-col animate-in fade-in slide-in-from-bottom-2 duration-150"
     >
@@ -261,11 +260,11 @@ export function SlashCommandMenu({
         <button
           type="button"
           onClick={onClose}
-          className="hover:text-text-primary underline cursor-pointer"
+          className="hover:text-text-primary underline cursor-pointer focus-ring rounded"
         >
           ESC to dismiss
         </button>
       </div>
-    </div>
+    </section>
   );
 }
