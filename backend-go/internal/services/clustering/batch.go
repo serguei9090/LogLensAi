@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"loglensai/backend-go/internal/db"
+	"loglensai/backend-go/internal/drain3"
 )
 
 // hydratedRow is one batch row after raw_text is guaranteed present.
@@ -22,6 +23,58 @@ type hydratedRow struct {
 
 type clusterKey struct{ workspace, cluster, template string }
 type sourceKey struct{ workspace, source string }
+
+type resolvedMiner struct {
+	miner *drain3.Miner
+	err   error
+}
+
+// batchResources holds immutable, batch-scoped miners and metadata extraction
+// config resolved once at the start of processBatch and discarded when it
+// returns.
+type batchResources struct {
+	miners   map[string]resolvedMiner
+	metadata MetadataExtractor
+}
+
+func (w *Worker) prefetchBatchResources(hydrated []hydratedRow) batchResources {
+	workspaces := make([]string, 0)
+	seenWorkspaces := make(map[string]struct{})
+	sources := make([]sourceKey, 0)
+	seenSources := make(map[sourceKey]struct{})
+
+	for _, r := range hydrated {
+		if _, ok := seenWorkspaces[r.WorkspaceID]; !ok {
+			seenWorkspaces[r.WorkspaceID] = struct{}{}
+			workspaces = append(workspaces, r.WorkspaceID)
+		}
+		sk := sourceKey{workspace: r.WorkspaceID, source: r.SourceID}
+		if _, ok := seenSources[sk]; !ok {
+			seenSources[sk] = struct{}{}
+			sources = append(sources, sk)
+		}
+	}
+
+	miners := make(map[string]resolvedMiner, len(workspaces))
+	for _, ws := range workspaces {
+		if w.miners == nil {
+			miners[ws] = resolvedMiner{}
+			continue
+		}
+		m, err := w.miners(ws)
+		miners[ws] = resolvedMiner{miner: m, err: err}
+	}
+
+	metaExtractor := w.metadata
+	if prefetcher, ok := w.metadata.(batchMetadataPrefetcher); ok {
+		metaExtractor = prefetcher.forBatch(workspaces, sources)
+	}
+
+	return batchResources{
+		miners:   miners,
+		metadata: metaExtractor,
+	}
+}
 
 // processBatch runs one train-then-tag cycle over up to batchSize
 // unprocessed rows and returns how many rows were consumed (0 means the
@@ -50,6 +103,8 @@ func (w *Worker) processBatch(batchSize int) (int, error) {
 		return len(rows), nil
 	}
 
+	res := w.prefetchBatchResources(hydrated)
+
 	trainRows, tagRows := hydrated, []hydratedRow(nil)
 	if len(hydrated) > TrainSampleSize {
 		trainRows = hydrated[:TrainSampleSize]
@@ -60,13 +115,13 @@ func (w *Worker) processBatch(batchSize int) (int, error) {
 	batchCounts := map[sourceKey]int{}
 
 	// Phase 1: Train (sequential, tree-mutating).
-	w.trainRows(trainRows, &updates, clusterIncrements, batchCounts)
+	w.trainRows(trainRows, res, &updates, clusterIncrements, batchCounts)
 
 	// Phase 2: Tag (parallel, read-only against the tree Phase 1 just
 	// updated — see Worker's doc comment on why no cache-coherency
 	// protocol is needed here, unlike clustering.py).
 	if len(tagRows) > 0 {
-		w.tagRowsParallel(tagRows, &updates, clusterIncrements, batchCounts)
+		w.tagRowsParallel(tagRows, res, &updates, clusterIncrements, batchCounts)
 	}
 
 	// Phase 3: Aggregation.
@@ -178,21 +233,21 @@ func nullableStr(s string) sql.NullString {
 // trainRows runs the sequential, tree-mutating Train() pass over rows,
 // mirroring ClusteringWorker._train_batch / _train_single_row
 // (clustering.py:590-620, :303-350).
-func (w *Worker) trainRows(rows []hydratedRow, updates *[]db.LogUpdate, clusterIncrements map[clusterKey]int, batchCounts map[sourceKey]int) {
+func (w *Worker) trainRows(rows []hydratedRow, res batchResources, updates *[]db.LogUpdate, clusterIncrements map[clusterKey]int, batchCounts map[sourceKey]int) {
 	for _, r := range rows {
-		miner, err := w.miners(r.WorkspaceID)
-		if err != nil || miner == nil {
+		rm := res.miners[r.WorkspaceID]
+		if rm.err != nil || rm.miner == nil {
 			*updates = append(*updates, errorUpdate(r.LogID, r.FacetsJSON))
 			continue
 		}
 
-		meta, err := w.metadata.Extract(r.WorkspaceID, r.SourceID, r.RawText, decodeFacets(r.FacetsJSON))
+		meta, err := res.metadata.Extract(r.WorkspaceID, r.SourceID, r.RawText, decodeFacets(r.FacetsJSON))
 		if err != nil {
 			*updates = append(*updates, errorUpdate(r.LogID, r.FacetsJSON))
 			continue
 		}
 
-		clusterID, template, facets := miner.Train(meta.Message)
+		clusterID, template, facets := rm.miner.Train(meta.Message)
 		for k, v := range facets {
 			meta.Facets[k] = v
 		}
@@ -237,7 +292,7 @@ type tagResult struct {
 // yields (nil, nil), and _process_single_tag_result still appends an
 // update row and bumps batch_counts for it (clustering.py:424-442),
 // only skipping the cluster_increments bump.
-func (w *Worker) tagRowsParallel(rows []hydratedRow, updates *[]db.LogUpdate, clusterIncrements map[clusterKey]int, batchCounts map[sourceKey]int) {
+func (w *Worker) tagRowsParallel(rows []hydratedRow, res batchResources, updates *[]db.LogUpdate, clusterIncrements map[clusterKey]int, batchCounts map[sourceKey]int) {
 	jobs := make(chan hydratedRow)
 	results := make(chan tagResult, len(rows))
 
@@ -247,7 +302,7 @@ func (w *Worker) tagRowsParallel(rows []hydratedRow, updates *[]db.LogUpdate, cl
 		go func() {
 			defer wg.Done()
 			for r := range jobs {
-				results <- w.tagOne(r)
+				results <- w.tagOne(r, res)
 			}
 		}()
 	}
@@ -290,18 +345,18 @@ func (w *Worker) tagRowsParallel(rows []hydratedRow, updates *[]db.LogUpdate, cl
 // workspace's Miner, extract metadata, and Match() (read-only) against the
 // live tree. Mirrors _tag_single_row + _match_and_extract_parameters
 // (clustering.py:76-125, :51-73).
-func (w *Worker) tagOne(r hydratedRow) tagResult {
-	miner, err := w.miners(r.WorkspaceID)
-	if err != nil || miner == nil {
+func (w *Worker) tagOne(r hydratedRow, resources batchResources) tagResult {
+	rm := resources.miners[r.WorkspaceID]
+	if rm.err != nil || rm.miner == nil {
 		return tagResult{row: r, err: true}
 	}
 
-	meta, err := w.metadata.Extract(r.WorkspaceID, r.SourceID, r.RawText, decodeFacets(r.FacetsJSON))
+	meta, err := resources.metadata.Extract(r.WorkspaceID, r.SourceID, r.RawText, decodeFacets(r.FacetsJSON))
 	if err != nil {
 		return tagResult{row: r, err: true}
 	}
 
-	clusterID, template, facets, ok := miner.Match(meta.Message)
+	clusterID, template, facets, ok := rm.miner.Match(meta.Message)
 	if ok {
 		for k, v := range facets {
 			meta.Facets[k] = v

@@ -49,6 +49,28 @@ type MetadataConfigResolver interface {
 	ParserConfigFor(workspaceID, sourceID string) (*metadata.ParserConfig, float64)
 }
 
+// batchMetadataPrefetcher is an optional internal extension implemented by
+// metadataAdapter so Worker.processBatch can prefetch per-workspace facet
+// rules and per-(workspace, source) parser configs once per batch without
+// changing the exported MetadataExtractor interface.
+type batchMetadataPrefetcher interface {
+	forBatch(workspaces []string, sources []sourceKey) MetadataExtractor
+}
+
+type resolvedParserConfig struct {
+	config   *metadata.ParserConfig
+	tzOffset float64
+}
+
+// batchMetadataExtractor is an immutable, batch-scoped MetadataExtractor
+// populated once at the start of Worker.processBatch and discarded when the
+// batch returns. Concurrent reads from tagRowsParallel goroutines require no
+// locks or database calls.
+type batchMetadataExtractor struct {
+	rulesByWorkspace map[string][]metadata.Rule
+	parserBySource   map[sourceKey]resolvedParserConfig
+}
+
 // metadataAdapter adapts metadata.ExtractLogMetadata to this package's
 // MetadataExtractor interface.
 type metadataAdapter struct {
@@ -65,11 +87,42 @@ func NewMetadataAdapter(resolver MetadataConfigResolver) MetadataExtractor {
 	return &metadataAdapter{resolver: resolver}
 }
 
+// forBatch prefetches facet rules once per unique workspace and parser config
+// once per unique (workspace, source) pair sequentially before train/tag work
+// begins.
+func (a *metadataAdapter) forBatch(workspaces []string, sources []sourceKey) MetadataExtractor {
+	rulesByWs := make(map[string][]metadata.Rule, len(workspaces))
+	for _, ws := range workspaces {
+		rulesByWs[ws] = a.resolver.RulesFor(ws)
+	}
+
+	parserBySrc := make(map[sourceKey]resolvedParserConfig, len(sources))
+	for _, src := range sources {
+		cfg, tz := a.resolver.ParserConfigFor(src.workspace, src.source)
+		parserBySrc[src] = resolvedParserConfig{config: cfg, tzOffset: tz}
+	}
+
+	return &batchMetadataExtractor{
+		rulesByWorkspace: rulesByWs,
+		parserBySource:   parserBySrc,
+	}
+}
+
 // Extract implements MetadataExtractor.
 func (a *metadataAdapter) Extract(workspaceID, sourceID, rawText string, existingFacets map[string]string) (ExtractedMetadata, error) {
 	rules := a.resolver.RulesFor(workspaceID)
 	parserConfig, tzOffset := a.resolver.ParserConfigFor(workspaceID, sourceID)
+	return extractWithConfig(rawText, rules, parserConfig, tzOffset, existingFacets), nil
+}
 
+// Extract implements MetadataExtractor against the immutable per-batch maps.
+func (b *batchMetadataExtractor) Extract(workspaceID, sourceID, rawText string, existingFacets map[string]string) (ExtractedMetadata, error) {
+	rules := b.rulesByWorkspace[workspaceID]
+	pc := b.parserBySource[sourceKey{workspace: workspaceID, source: sourceID}]
+	return extractWithConfig(rawText, rules, pc.config, pc.tzOffset, existingFacets), nil
+}
+
+func extractWithConfig(rawText string, rules []metadata.Rule, parserConfig *metadata.ParserConfig, tzOffset float64, existingFacets map[string]string) ExtractedMetadata {
 	m := metadata.ExtractLogMetadata(rawText, rules, parserConfig, tzOffset)
 
 	// Newly-extracted facets first, then existing (already-persisted)
@@ -90,5 +143,5 @@ func (a *metadataAdapter) Extract(workspaceID, sourceID, rawText string, existin
 		Timestamp: m.Timestamp,
 		Level:     m.Level,
 		Facets:    facets,
-	}, nil
+	}
 }
