@@ -93,6 +93,7 @@ func (m *Miner) LoadFromFile(path string) error {
 
 	for _, cs := range snap.Clusters {
 		cluster := &LogCluster{ID: cs.ID, Tokens: cs.Tokens, Size: cs.Size}
+		cluster.facets = compileFacetExtractor(cluster.Template())
 		m.tree.clusters.Set(cluster.ID, cluster)
 		m.tree.addSeqToPrefixTree(m.tree.root, cluster)
 	}
