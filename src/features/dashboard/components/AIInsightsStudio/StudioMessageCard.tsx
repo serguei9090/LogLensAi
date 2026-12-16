@@ -54,7 +54,8 @@ export function StudioMessageCard({
         <button
           type="button"
           onClick={handleCopy}
-          className="absolute top-4 right-4 opacity-0 group-hover/msg:opacity-100 transition-opacity p-1.5 rounded-lg bg-bg-surface/90 hover:bg-bg-surface border border-border-subtle text-text-muted hover:text-text-primary shadow-sm"
+          aria-label="Copy response"
+          className="absolute top-4 right-4 opacity-0 group-hover/msg:opacity-100 group-focus-within/msg:opacity-100 focus-visible:opacity-100 focus-ring transition-opacity p-1.5 rounded-lg bg-bg-surface/90 hover:bg-bg-surface border border-border-subtle text-text-muted hover:text-text-primary shadow-sm"
           title="Copy response"
         >
           {copied ? <Check className="size-3.5 text-emerald-400" /> : <Copy className="size-3.5" />}

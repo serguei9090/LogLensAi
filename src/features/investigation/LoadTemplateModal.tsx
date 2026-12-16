@@ -105,30 +105,35 @@ export function LoadTemplateModal({
     }
 
     return templates.map((template) => (
-      <button
-        type="button"
+      <div
         key={template.id}
-        aria-label={`Load template ${template.name}`}
-        onClick={() => handleApply(template)}
-        className="w-full flex items-center justify-between p-4 rounded-xl bg-white/5 border border-white/5 hover:bg-white/10 hover:border-primary/20 transition-all group text-left cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-primary/50"
+        className="w-full flex items-center justify-between rounded-xl bg-white/5 border border-white/5 hover:bg-white/10 hover:border-primary/20 transition-all group"
       >
-        <div className="space-y-1">
-          <p className="text-sm font-bold text-text-primary group-hover:text-primary transition-colors">
-            {template.name}
-          </p>
-          <p className="text-xs text-text-muted font-mono opacity-60">
-            {new Date(template.created_at).toLocaleString()}
-          </p>
-        </div>
+        <button
+          type="button"
+          aria-label={`Load template ${template.name}`}
+          onClick={() => handleApply(template)}
+          className="flex-1 p-4 text-left cursor-pointer rounded-xl focus-ring"
+        >
+          <div className="space-y-1">
+            <p className="text-sm font-bold text-text-primary group-hover:text-primary transition-colors">
+              {template.name}
+            </p>
+            <p className="text-xs text-text-muted font-mono opacity-60">
+              {new Date(template.created_at).toLocaleString()}
+            </p>
+          </div>
+        </button>
         <Button
           variant="ghost"
           size="icon-sm"
+          aria-label={`Delete template ${template.name}`}
           onClick={(e) => handleDelete(e, template.id)}
-          className="opacity-0 group-hover:opacity-100 text-text-muted hover:text-red-400 hover:bg-red-500/10 transition-all"
+          className="mr-3 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 text-text-muted hover:text-red-400 hover:bg-red-500/10 transition-all"
         >
           <Trash2 className="size-3.5" />
         </Button>
-      </button>
+      </div>
     ));
   };
 

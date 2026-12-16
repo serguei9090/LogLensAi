@@ -1,6 +1,7 @@
 // Assume Role: Frontend Engineer (@frontend)
 
 import type { NavTab } from "@/App";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { callSidecar } from "@/lib/hooks/useSidecarBridge";
 import { type IngestionJob, useIngestionStore } from "@/store/ingestion";
 import type { Workspace } from "@/store/workspaceStore";
@@ -146,47 +147,49 @@ export function AppLayout({
   };
 
   return (
-    <DndContext sensors={sensors} modifiers={[restrictToWindowEdges]} onDragEnd={handleDragEnd}>
-      {/* OPTIMIZATION 1: Force Hardware acceleration context across the application frame */}
-      <div
-        className="flex h-screen w-full bg-bg-app overflow-hidden relative font-sans"
-        style={{
-          transform: "translate3d(0,0,0)",
-          backfaceVisibility: "hidden",
-          willChange: "transform",
-        }}
-      >
-        <Sidebar
-          workspaces={workspaces}
-          activeWorkspaceId={activeWorkspaceId}
-          onWorkspaceSelect={onWorkspaceSelect}
-          onWorkspaceCreate={onWorkspaceCreate}
-          onWorkspaceRename={onWorkspaceRename}
-          onWorkspaceDelete={onWorkspaceDelete}
-          activeNav={activeNav}
-          onNavSelect={onNavSelect}
-          activeFolderId={activeFolderId}
-        />
-
-        {/* OPTIMIZATION 2: Apply layout boundaries specifically targeting sub-renders (Charts & Logs) */}
-        <main
-          className="flex-1 flex flex-col min-w-0 relative h-full bg-bg-base"
+    <TooltipProvider delay={0}>
+      <DndContext sensors={sensors} modifiers={[restrictToWindowEdges]} onDragEnd={handleDragEnd}>
+        {/* OPTIMIZATION 1: Force Hardware acceleration context across the application frame */}
+        <div
+          className="flex h-screen w-full bg-bg-app overflow-hidden relative font-sans"
           style={{
             transform: "translate3d(0,0,0)",
             backfaceVisibility: "hidden",
-            contain: "strict", // Prevents child chart calculations from forcing tree-wide paint updates
+            willChange: "transform",
           }}
         >
-          {children}
-        </main>
+          <Sidebar
+            workspaces={workspaces}
+            activeWorkspaceId={activeWorkspaceId}
+            onWorkspaceSelect={onWorkspaceSelect}
+            onWorkspaceCreate={onWorkspaceCreate}
+            onWorkspaceRename={onWorkspaceRename}
+            onWorkspaceDelete={onWorkspaceDelete}
+            activeNav={activeNav}
+            onNavSelect={onNavSelect}
+            activeFolderId={activeFolderId}
+          />
 
-        <DiagnosticSidebar
-          open={diagnosticOpen}
-          onClose={onDiagnosticClose}
-          data={diagnosticData}
-          loading={diagnosticLoading}
-        />
-      </div>
-    </DndContext>
+          {/* OPTIMIZATION 2: Apply layout boundaries specifically targeting sub-renders (Charts & Logs) */}
+          <main
+            className="flex-1 flex flex-col min-w-0 relative h-full bg-bg-base"
+            style={{
+              transform: "translate3d(0,0,0)",
+              backfaceVisibility: "hidden",
+              contain: "strict", // Prevents child chart calculations from forcing tree-wide paint updates
+            }}
+          >
+            {children}
+          </main>
+
+          <DiagnosticSidebar
+            open={diagnosticOpen}
+            onClose={onDiagnosticClose}
+            data={diagnosticData}
+            loading={diagnosticLoading}
+          />
+        </div>
+      </DndContext>
+    </TooltipProvider>
   );
 }

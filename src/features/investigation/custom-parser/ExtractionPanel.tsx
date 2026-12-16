@@ -49,7 +49,7 @@ export function ExtractionPanel({
               value={regexPattern}
               onChange={(e) => setRegexPattern(e.target.value)}
               placeholder="^(?P<timestamp>.*?) (?P<level>\\w+).*"
-              className="w-full h-24 bg-black/60 border border-border/40 rounded-xl p-4 text-sm font-mono text-primary outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary/60 transition-all resize-none shadow-inner"
+              className="w-full h-24 bg-black/60 border border-border/40 rounded-xl p-4 text-sm font-mono text-primary focus-ring transition-all resize-none shadow-inner"
             />
             <div className="absolute top-2 right-2 flex flex-col gap-2">
               {activeSelection && (

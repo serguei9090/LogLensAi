@@ -249,8 +249,9 @@ export function FacetExtractionSettings({
                   <td className="px-4 py-3 text-center">
                     <button
                       type="button"
+                      aria-label={`Remove facet rule ${rule.name}`}
                       onClick={() => removeRule(idx)}
-                      className="text-text-muted hover:text-error opacity-0 group-hover:opacity-100 transition-all p-1 cursor-pointer"
+                      className="text-text-muted hover:text-error opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 focus-ring rounded transition-all p-1 cursor-pointer"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>

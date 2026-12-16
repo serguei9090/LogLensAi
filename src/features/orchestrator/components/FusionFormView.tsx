@@ -52,7 +52,7 @@ export function FusionFormView({
             value={fusionName}
             onChange={(e) => setFusionName(e.target.value)}
             placeholder="e.g. Cluster Primary 01"
-            className="w-full h-10 bg-white/5 border border-white/10 rounded-lg px-3 text-sm text-white outline-none focus:border-white/30 transition-all placeholder:text-white/20"
+            className="w-full h-10 bg-white/5 border border-white/10 rounded-lg px-3 text-sm text-white focus-ring transition-all placeholder:text-white/20"
           />
         </div>
 
@@ -104,7 +104,7 @@ export function FusionFormView({
                       </p>
                       {config.enabled && templates.length > 0 && (
                         <select
-                          className="mt-1 w-full bg-transparent text-xs text-white/40 outline-none cursor-pointer hover:text-white/60 transition-colors"
+                          className="mt-1 w-full bg-transparent text-xs text-white/40 focus-ring rounded cursor-pointer hover:text-white/60 transition-colors"
                           onChange={(e) => onApplyTemplate(config.source_id, e.target.value)}
                           defaultValue=""
                         >

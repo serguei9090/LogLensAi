@@ -102,7 +102,7 @@ export function TableHeader({
                 <button
                   type="button"
                   aria-label={`Resize ${label} column`}
-                  className="absolute right-0 top-0 h-full w-1.5 cursor-col-resize hover:bg-primary/50 active:bg-primary transition-colors z-20 group-hover/header:bg-white/10 border-none bg-transparent p-0 outline-none"
+                  className="absolute right-0 top-0 h-full w-1.5 cursor-col-resize hover:bg-primary/50 active:bg-primary focus-visible:bg-primary transition-colors z-20 group-hover/header:bg-white/10 border-none bg-transparent p-0 outline-none"
                   onMouseDown={(e) => onResizeStart(e, colId)}
                 />
               )}

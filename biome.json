@@ -34,13 +34,6 @@
         "useBlockStatements": "error",
         "useFragmentSyntax": "error"
       },
-      "a11y": {
-        "noHeaderScope": "off",
-        "useAltText": "off",
-        "useSemanticElements": "off",
-        "noLabelWithoutControl": "off",
-        "noSvgWithoutTitle": "off"
-      },
       "correctness": {
         "useExhaustiveDependencies": "warn"
       }

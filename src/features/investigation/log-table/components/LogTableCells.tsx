@@ -82,7 +82,7 @@ export function ActionsCell({ log, logSessionMap, onToggleView }: ActionsCellPro
             "transition-all h-7 w-7 rounded-lg text-text-muted hover:text-primary hover:bg-primary/10",
             log.has_comment
               ? "opacity-100 text-primary bg-primary/20"
-              : "opacity-0 group-hover:opacity-100",
+              : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100",
           )}
         />
         <IconButton
@@ -112,7 +112,7 @@ export function ActionsCell({ log, logSessionMap, onToggleView }: ActionsCellPro
             "transition-all h-7 w-7 rounded-lg",
             logSessionMap[log.id]
               ? "opacity-100 bg-violet-500/10 border border-violet-500/20 text-violet-400"
-              : "text-text-muted hover:text-violet-400 hover:bg-violet-500/10 opacity-0 group-hover:opacity-100",
+              : "text-text-muted hover:text-violet-400 hover:bg-violet-500/10 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100",
           )}
         />
       </div>

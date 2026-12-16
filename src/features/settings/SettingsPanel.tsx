@@ -369,7 +369,7 @@ export function SettingsPanel({ onSave }: { readonly onSave: (settings: AppSetti
                   <SectionLabel>Skill Name</SectionLabel>
                   <input
                     placeholder="e.g. log-summarizer"
-                    className="w-full px-4 py-2.5 rounded-xl text-xs bg-bg-surface border border-border text-text-primary placeholder:text-text-muted/30 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary/20 transition-all"
+                    className="w-full px-4 py-2.5 rounded-xl text-xs bg-bg-surface border border-border text-text-primary placeholder:text-text-muted/30 focus-ring transition-all"
                   />
 
                   <SectionLabel>Upload Skill Directory</SectionLabel>

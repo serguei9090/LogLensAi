@@ -75,7 +75,7 @@ export function SidebarInputBar({
                 <Button
                   key={cmd.cmd}
                   variant="ghost"
-                  className="w-full flex flex-col items-start px-3 py-2 text-left rounded-lg bg-transparent hover:bg-primary/10 focus:bg-primary/10 outline-none transition-colors group h-auto"
+                  className="w-full flex flex-col items-start px-3 py-2 text-left rounded-lg bg-transparent hover:bg-primary/10 focus:bg-primary/10 focus-ring transition-colors group h-auto"
                   onClick={() => {
                     setInputValue(`${cmd.cmd} `);
                     setShowCommands(false);

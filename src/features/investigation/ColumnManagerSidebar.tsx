@@ -146,12 +146,13 @@ function SortableColumnRow({
         <Button
           variant="ghost"
           size="icon"
+          aria-label={`Remove ${label} column`}
           onClick={(e) => {
             e.preventDefault();
             e.stopPropagation();
             onDelete();
           }}
-          className="h-5 w-5 opacity-0 group-hover:opacity-100 text-text-muted hover:text-red-400 hover:bg-red-500/10 transition-all shrink-0 ml-1"
+          className="h-5 w-5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 text-text-muted hover:text-red-400 hover:bg-red-500/10 transition-all shrink-0 ml-1"
           title={`Remove ${label} column`}
         >
           <Trash2 className="size-2.5" />

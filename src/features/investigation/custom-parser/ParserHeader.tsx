@@ -1,4 +1,4 @@
-import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/common";
 import { Terminal, X } from "lucide-react";
 
 interface ParserHeaderProps {
@@ -26,14 +26,14 @@ export function ParserHeader({ hasTimestampMapping, onClose }: ParserHeaderProps
           </div>
         </div>
       </div>
-      <Button
-        type="button"
+      <IconButton
+        icon={<X className="size-5" />}
+        label="Close Parser Architect"
         variant="ghost"
+        size="icon"
         onClick={onClose}
         className="p-2 hover:bg-white/10 rounded-full transition-colors text-text-muted hover:text-text-primary"
-      >
-        <X className="size-5" />
-      </Button>
+      />
     </div>
   );
 }

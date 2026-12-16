@@ -243,7 +243,7 @@ export function WorkspaceEngineSettings({
                 value={localSettings.drain_max_children}
                 onChange={(e) => update("drain_max_children", Number.parseInt(e.target.value, 10))}
                 id="drain-max-children"
-                className="w-full h-9 px-3 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-zinc-100 focus:outline-none focus:border-emerald-500/50 transition-all font-mono"
+                className="w-full h-9 px-3 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-zinc-100 focus-ring transition-all font-mono"
               />
             </div>
             <div className="space-y-2">
@@ -271,7 +271,7 @@ export function WorkspaceEngineSettings({
                 value={localSettings.drain_max_clusters}
                 onChange={(e) => update("drain_max_clusters", Number.parseInt(e.target.value, 10))}
                 id="drain-max-clusters"
-                className="w-full h-9 px-3 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-zinc-100 focus:outline-none focus:border-emerald-500/50 transition-all font-mono"
+                className="w-full h-9 px-3 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-zinc-100 focus-ring transition-all font-mono"
               />
             </div>
           </div>
@@ -333,13 +333,16 @@ export function WorkspaceEngineSettings({
                       />
                       <button
                         type="button"
+                        aria-label={`Delete mask ${mask.label || idx + 1}`}
                         onClick={() => {
                           const m = localSettings.drain_masks.filter((_, i) => i !== idx);
                           update("drain_masks", m);
                         }}
                         className={cn(
-                          "p-1 text-zinc-500 hover:text-red-400 transition-all",
-                          isGlobal ? "opacity-0 group-hover:opacity-100" : "opacity-100",
+                          "p-1 text-zinc-500 hover:text-red-400 transition-all rounded focus-ring",
+                          isGlobal
+                            ? "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"
+                            : "opacity-100",
                         )}
                       >
                         <Trash2 className="size-3" />

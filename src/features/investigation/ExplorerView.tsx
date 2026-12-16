@@ -131,7 +131,7 @@ export function ExplorerView({
               <button
                 type="button"
                 onClick={() => onSelectFolder(child.id)}
-                className="w-full flex flex-col p-5 bg-bg-surface-bright/40 border border-border-subtle rounded-3xl hover:bg-bg-hover hover:border-primary/30 transition-all text-left outline-none cursor-pointer"
+                className="w-full flex flex-col p-5 bg-bg-surface-bright/40 border border-border-subtle rounded-3xl hover:bg-bg-hover hover:border-primary/30 transition-all text-left focus-ring cursor-pointer"
               >
                 <div className="p-3 bg-primary/10 rounded-2xl mb-4">
                   <Folder className="size-6 text-primary" />
@@ -162,7 +162,8 @@ export function ExplorerView({
                         setRenamingFolderId(null);
                       }
                     }}
-                    className="w-full bg-black/40 border border-primary/30 rounded px-2 py-1 text-sm text-text-primary outline-none font-sans"
+                    aria-label={`Rename folder ${child.name}`}
+                    className="w-full bg-black/40 border border-primary/30 rounded px-2 py-1 text-sm text-text-primary focus-ring font-sans"
                   />
                 ) : (
                   <>
@@ -175,7 +176,10 @@ export function ExplorerView({
               </button>
               <div className="absolute top-5 right-5 z-10">
                 <DropdownMenu>
-                  <DropdownMenuTrigger className="p-1.5 hover:bg-white/5 rounded-xl text-text-muted opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer outline-none flex items-center justify-center">
+                  <DropdownMenuTrigger
+                    aria-label={`Actions for folder ${child.name}`}
+                    className="p-1.5 hover:bg-white/5 rounded-xl text-text-muted opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer flex items-center justify-center"
+                  >
                     <MoreVertical className="size-4" />
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="bg-bg-surface border-border-subtle">
@@ -203,7 +207,7 @@ export function ExplorerView({
               <button
                 type="button"
                 onClick={() => onSelectSource(source.id)}
-                className="w-full flex flex-col p-5 bg-bg-surface-bright/40 border border-border-subtle rounded-3xl hover:bg-bg-hover hover:border-primary/30 transition-all text-left outline-none cursor-pointer select-none"
+                className="w-full flex flex-col p-5 bg-bg-surface-bright/40 border border-border-subtle rounded-3xl hover:bg-bg-hover hover:border-primary/30 transition-all text-left focus-ring cursor-pointer select-none"
               >
                 <div className="p-3 bg-text-muted/10 rounded-2xl mb-4">
                   <FileText className="size-6 text-text-muted" />
@@ -234,7 +238,8 @@ export function ExplorerView({
                         setRenamingSourceId(null);
                       }
                     }}
-                    className="w-full bg-black/40 border border-primary/30 rounded px-2 py-1 text-sm text-text-primary outline-none font-sans"
+                    aria-label={`Rename source ${source.name}`}
+                    className="w-full bg-black/40 border border-primary/30 rounded px-2 py-1 text-sm text-text-primary focus-ring font-sans"
                   />
                 ) : (
                   <>
@@ -247,7 +252,10 @@ export function ExplorerView({
               </button>
               <div className="absolute top-5 right-5 z-10">
                 <DropdownMenu>
-                  <DropdownMenuTrigger className="p-1.5 hover:bg-white/5 rounded-xl text-text-muted opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer outline-none flex items-center justify-center">
+                  <DropdownMenuTrigger
+                    aria-label={`Actions for source ${source.name}`}
+                    className="p-1.5 hover:bg-white/5 rounded-xl text-text-muted opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer flex items-center justify-center"
+                  >
                     <MoreVertical className="size-4" />
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="bg-bg-surface border-border-subtle">

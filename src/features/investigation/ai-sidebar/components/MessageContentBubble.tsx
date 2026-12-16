@@ -53,7 +53,8 @@ export function MessageContentBubble({
         <button
           type="button"
           onClick={handleCopy}
-          className="absolute top-2.5 right-2.5 opacity-0 group-hover/bubble:opacity-100 transition-opacity p-1.5 rounded-lg bg-bg-surface/80 hover:bg-bg-surface border border-border-subtle text-text-muted hover:text-text-primary shadow-sm"
+          aria-label="Copy text"
+          className="absolute top-2.5 right-2.5 opacity-0 group-hover/bubble:opacity-100 group-focus-within/bubble:opacity-100 focus-visible:opacity-100 focus-ring transition-opacity p-1.5 rounded-lg bg-bg-surface/80 hover:bg-bg-surface border border-border-subtle text-text-muted hover:text-text-primary shadow-sm"
           title="Copy text"
         >
           {copied ? <Check className="size-3 text-emerald-400" /> : <Copy className="size-3" />}

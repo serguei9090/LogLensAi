@@ -38,27 +38,35 @@ export function TestPlaygroundTab({
     <div className="space-y-6">
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="md:col-span-2 space-y-2">
-          <label className="text-xs font-mono uppercase tracking-wider text-text-muted">
+          <label
+            htmlFor="laya-playground-input"
+            className="text-xs font-mono uppercase tracking-wider text-text-muted"
+          >
             Input State (Log Line / Query)
           </label>
           <textarea
+            id="laya-playground-input"
             value={testText}
             onChange={(e) => onTestTextChange(e.target.value)}
             rows={4}
-            className="w-full text-xs font-mono p-3 rounded-xl bg-bg-surface border border-border text-text-primary focus:outline-none focus:border-primary"
+            className="w-full text-xs font-mono p-3 rounded-xl bg-bg-surface border border-border text-text-primary focus-ring"
             placeholder="Paste log line or user query here..."
           />
         </div>
 
         <div className="space-y-4">
           <div className="space-y-2">
-            <label className="text-xs font-mono uppercase tracking-wider text-text-muted">
+            <label
+              htmlFor="laya-playground-rule"
+              className="text-xs font-mono uppercase tracking-wider text-text-muted"
+            >
               Evaluate Rule
             </label>
             <select
+              id="laya-playground-rule"
               value={selectedQuestionName}
               onChange={(e) => onQuestionNameChange(e.target.value)}
-              className="w-full h-10 px-3 rounded-xl text-xs bg-bg-surface border border-border text-text-primary focus:outline-none focus:border-primary cursor-pointer"
+              className="w-full h-10 px-3 rounded-xl text-xs bg-bg-surface border border-border text-text-primary focus-ring cursor-pointer"
             >
               {questionsList.map((q) => (
                 <option key={q.name} value={q.name}>

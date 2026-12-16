@@ -79,7 +79,7 @@ export function AnnotationDrawer({
         <div className="absolute -inset-1 bg-gradient-to-r from-primary/10 via-transparent to-primary/10 rounded-2xl blur-lg opacity-20 group-hover:opacity-40 transition-opacity duration-1000" />
         <textarea
           id={`note-editor-${expandedRow}`}
-          className="relative w-full h-[180px] text-sm font-sans leading-relaxed text-text-primary bg-bg-base/60 p-6 rounded-2xl border border-white/10 focus:outline-none focus:ring-2 focus:ring-primary/20 transition-all resize-none placeholder:text-text-muted/20 scrollbar-thin"
+          className="relative w-full h-[180px] text-sm font-sans leading-relaxed text-text-primary bg-bg-base/60 p-6 rounded-2xl border border-white/10 focus-ring transition-all resize-none placeholder:text-text-muted/20 scrollbar-thin"
           placeholder="Add investigation details, identified causes, or diagnostic insights for this log entry..."
           value={commentText}
           onChange={(e) => setCommentText(e.target.value)}

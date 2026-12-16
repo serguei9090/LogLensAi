@@ -79,11 +79,12 @@ export function StudioFloatingControls({
                   <Button
                     variant="ghost"
                     size="icon"
+                    aria-label={`Delete session ${s.name}`}
                     onClick={(e) => {
                       e.stopPropagation();
                       onDeleteSession(s.session_id);
                     }}
-                    className="size-5.5 opacity-0 group-hover:opacity-100 text-text-muted hover:text-rose-400 rounded-md"
+                    className="size-5.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 text-text-muted hover:text-rose-400 rounded-md"
                   >
                     <Trash2 className="size-3" />
                   </Button>

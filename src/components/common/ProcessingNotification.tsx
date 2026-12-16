@@ -64,7 +64,7 @@ export function ProcessingNotification() {
             <span className="text-xs font-mono text-text-muted uppercase">
               {totalProcessed.toLocaleString()} / {totalLines.toLocaleString()}
             </span>
-            <span className="text-xs font-bold text-primary-green opacity-0 group-hover:opacity-100 transition-opacity uppercase tracking-wider">
+            <span className="text-xs font-bold text-primary-green opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity uppercase tracking-wider">
               Mining Patterns
             </span>
           </div>

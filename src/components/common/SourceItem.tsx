@@ -1,9 +1,10 @@
-import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useIngestionStore } from "@/store/ingestion";
 import type { LogSource } from "@/store/workspaceStore";
 import { Copy, FileText, Pencil, Trash2 } from "lucide-react";
 import { memo, useEffect, useMemo, useState } from "react";
+import { HoverActionBar } from "./HoverActionBar";
+import { IconButton } from "./IconButton";
 import { IngestionProgressBadge, type IngestionStatus } from "./IngestionProgressBadge";
 
 interface SourceItemProps {
@@ -76,6 +77,7 @@ function SourceItemImpl({
     return (
       <div className="px-2 py-1">
         <input
+          aria-label="Rename source"
           value={nameValue}
           onChange={(e) => setNameValue(e.target.value)}
           onBlur={handleConfirmRename}
@@ -87,7 +89,7 @@ function SourceItemImpl({
               onRenamingChange(false);
             }
           }}
-          className="w-full bg-bg-app/40 border border-primary/30 rounded px-1.5 py-0.5 text-xs text-text-primary outline-none focus:ring-1 focus:ring-primary/40"
+          className="w-full bg-bg-app/40 border border-primary/30 rounded px-1.5 py-0.5 text-xs text-text-primary focus-ring"
         />
       </div>
     );
@@ -126,44 +128,47 @@ function SourceItemImpl({
           />
         )}
       </div>
-      <div className="hidden group-hover:flex items-center gap-0.5 shrink-0 pr-1">
+      <HoverActionBar mode="compact" className="gap-0.5 shrink-0 pr-1">
         {onDuplicate && (
-          <Button
+          <IconButton
+            icon={<Copy className="h-3 w-3" />}
+            label={`Duplicate ${source.name} view`}
+            title="Duplicate view (clone tab with independent filters)"
             variant="ghost"
-            size="icon"
+            size="icon-xs"
+            showTooltip={false}
             onClick={(e) => {
               e.stopPropagation();
               onDuplicate();
             }}
-            title="Duplicate view (clone tab with independent filters)"
             className="h-6 w-6 text-text-muted hover:text-primary transition-colors"
-          >
-            <Copy className="h-3 w-3" />
-          </Button>
+          />
         )}
-        <Button
+        <IconButton
+          icon={<Pencil className="h-3 w-3" />}
+          label={`Rename ${source.name}`}
           variant="ghost"
-          size="icon"
+          size="icon-xs"
+          showTooltip={false}
           onClick={(e) => {
             e.stopPropagation();
             onRenamingChange(true);
           }}
           className="h-6 w-6 text-text-muted hover:text-primary transition-colors"
-        >
-          <Pencil className="h-3 w-3" />
-        </Button>
-        <Button
+        />
+        <IconButton
+          icon={<Trash2 className="h-3 w-3" />}
+          label={`Delete ${source.name}`}
           variant="ghost"
-          size="icon"
+          size="icon-xs"
+          showTooltip={false}
           onClick={(e) => {
             e.stopPropagation();
             onDelete();
           }}
           className="h-6 w-6 text-error/80 hover:text-error transition-colors"
-        >
-          <Trash2 className="h-3 w-3" />
-        </Button>
-      </div>
+        />
+      </HoverActionBar>
     </div>
   );
 }

@@ -70,7 +70,7 @@ export function TimeSegmentInput({ value, max, onChange, onNext }: TimeSegmentIn
         className={[
           "w-8 h-8 text-center text-sm font-mono font-semibold rounded-md",
           "bg-black/40 border border-border/30 text-text-primary",
-          "focus:outline-none focus:ring-1 focus:ring-primary/60 focus:border-primary/60",
+          "focus-ring focus:border-primary/60",
           "transition-all cursor-text",
         ].join(" ")}
       />

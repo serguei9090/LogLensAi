@@ -93,7 +93,7 @@ export function ThinkingBlock({
         <button
           type="button"
           onClick={() => setIsExpanded((prev) => !prev)}
-          className="flex items-center gap-2.5 py-1 text-left transition-colors focus-visible:outline-none group select-none cursor-pointer w-fit"
+          className="flex items-center gap-2.5 py-1 text-left transition-colors rounded focus-ring group select-none cursor-pointer w-fit"
         >
           <span className="text-[#a1a1aa] group-hover:text-[#d4d4d8] transition-colors">
             {isExpanded ? (
@@ -129,17 +129,11 @@ export function ThinkingBlock({
 
         {/* 1-Line Live Ticker / Trail Preview when collapsed */}
         {!isExpanded && latestThoughtLine && (
-          <div
+          <button
+            type="button"
             onClick={() => setIsExpanded(true)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                setIsExpanded(true);
-              }
-            }}
-            role="button"
-            tabIndex={0}
             className={cn(
-              "text-xs font-mono text-text-muted/70 pl-6 pr-3 py-1 rounded-md bg-bg-surface-subtle/40 border border-border-subtle/30 truncate max-w-full cursor-pointer hover:text-text-secondary hover:border-border-subtle transition-all select-none flex items-center gap-2",
+              "text-xs font-mono text-text-muted/70 pl-6 pr-3 py-1 rounded-md bg-bg-surface-subtle/40 border border-border-subtle/30 truncate max-w-full cursor-pointer hover:text-text-secondary hover:border-border-subtle transition-all select-none flex items-center gap-2 text-left focus-ring",
               isStreaming && "border-amber-500/20 text-amber-200/70 bg-amber-500/5",
             )}
             title="Click to expand reasoning trail"
@@ -148,7 +142,7 @@ export function ThinkingBlock({
               trail:
             </span>
             <span className="truncate">{latestThoughtLine}</span>
-          </div>
+          </button>
         )}
       </div>
 

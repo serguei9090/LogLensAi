@@ -1,8 +1,13 @@
 import type { NavTab } from "@/App";
-import { ConfirmationDialog, HierarchyTree, SidebarNavItem } from "@/components/common";
-import { Button } from "@/components/ui/button";
+import {
+  ConfirmationDialog,
+  HierarchyTree,
+  HoverActionBar,
+  IconButton,
+  SidebarNavItem,
+} from "@/components/common";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { useUIStore } from "@/store/uiStore";
 import type { Workspace } from "@/store/workspaceStore";
@@ -119,42 +124,22 @@ function SidebarImpl({
                 LogLens<span className="text-primary">Ai</span>
               </motion.h1>
             </div>
-            <TooltipProvider delay={0}>
-              <Tooltip>
-                <TooltipTrigger
-                  onClick={toggleSidebar}
-                  className="h-8 w-8 rounded-lg flex items-center justify-center text-text-muted hover:text-text-primary hover:bg-white/5 transition-colors shrink-0 outline-none border-none bg-transparent cursor-pointer"
-                  aria-label="Collapse sidebar"
-                >
-                  <PanelLeftClose className="h-4 w-4" />
-                </TooltipTrigger>
-                <TooltipContent
-                  side="right"
-                  className="bg-bg-surface-bright border-border text-text-primary text-xs"
-                >
-                  Collapse sidebar
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
+            <IconButton
+              icon={<PanelLeftClose className="h-4 w-4" />}
+              label="Collapse sidebar"
+              side="right"
+              onClick={toggleSidebar}
+              className="h-8 w-8 rounded-lg text-text-muted hover:text-text-primary hover:bg-white/5 shrink-0 cursor-pointer"
+            />
           </>
         ) : (
-          <TooltipProvider delay={0}>
-            <Tooltip>
-              <TooltipTrigger
-                onClick={toggleSidebar}
-                className="h-9 w-9 rounded-xl flex items-center justify-center text-text-muted hover:text-text-primary hover:bg-white/5 transition-all outline-none border border-transparent hover:border-border-subtle bg-transparent cursor-pointer"
-                aria-label="Open sidebar"
-              >
-                <PanelLeftOpen className="h-4 w-4" />
-              </TooltipTrigger>
-              <TooltipContent
-                side="right"
-                className="bg-bg-surface-bright border-border text-text-primary text-xs font-medium"
-              >
-                Open sidebar
-              </TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
+          <IconButton
+            icon={<PanelLeftOpen className="h-4 w-4" />}
+            label="Open sidebar"
+            side="right"
+            onClick={toggleSidebar}
+            className="h-9 w-9 rounded-xl text-text-muted hover:text-text-primary hover:bg-white/5 border border-transparent hover:border-border-subtle cursor-pointer"
+          />
         )}
       </div>
 
@@ -178,166 +163,171 @@ function SidebarImpl({
                 </motion.div>
               )}
               <div className="flex-1" />
-              <Button
+              <IconButton
+                icon={<Plus className="h-3.5 w-3.5" />}
+                label="Create workspace"
                 variant="ghost"
                 size="icon-xs"
                 onClick={handleStartAdd}
                 className="text-text-muted hover:text-primary transition-colors"
-              >
-                <Plus className="h-3.5 w-3.5" />
-              </Button>
+              />
             </>
           )}
         </div>
 
         <ScrollArea className="flex-1">
           <div className="pb-2 space-y-1 px-2">
-            <TooltipProvider delay={0}>
-              {workspaces.map((ws) => {
-                const isRenaming = renamingId === ws.id;
-                const WorkspaceItem = (
-                  <div
-                    className={cn(
-                      "group w-full flex items-center px-1 py-1 text-[13px] rounded-md transition-all text-left outline-none overflow-hidden",
-                      activeNav === "investigation" && activeWorkspaceId === ws.id
-                        ? "bg-primary/10 border border-primary/20"
-                        : "hover:bg-bg-hover",
-                      sidebarCollapsed && "justify-center",
-                    )}
-                  >
-                    <div className="flex flex-1 items-center overflow-hidden">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onWorkspaceSelect(ws.id);
-                          setActiveFolder(ws.id, null);
-                          onNavSelect("investigation");
-                        }}
-                        className={cn(
-                          "flex flex-1 items-center px-2 py-1.5 rounded transition-all text-left outline-none overflow-hidden border-none bg-transparent cursor-pointer",
-                          activeNav === "investigation" &&
-                            activeWorkspaceId === ws.id &&
-                            !activeFolderId
-                            ? "text-primary font-medium"
-                            : "text-text-secondary group-hover:text-text-primary",
-                          sidebarCollapsed && "justify-center px-0",
-                        )}
-                      >
-                        <div className="relative flex items-center justify-center">
-                          <Database
-                            className={cn(
-                              "h-4 w-4 shrink-0 transition-colors",
-                              activeNav === "investigation" && activeWorkspaceId === ws.id
-                                ? "text-primary"
-                                : "text-text-muted",
-                            )}
-                          />
-                          {activeWorkspaceId === ws.id && isHierarchyLoading && (
-                            <div className="absolute -inset-1 bg-primary/20 rounded-full animate-ping opacity-50" />
-                          )}
-                        </div>
-                        {!sidebarCollapsed && (
-                          <span className="flex-1 truncate ml-3 font-medium">{ws.name}</span>
-                        )}
-                      </button>
-                    </div>
-                    {!sidebarCollapsed && (
-                      <div className="hidden group-hover:flex items-center gap-1 shrink-0 pr-1">
-                        <Button
-                          variant="ghost"
-                          size="icon-xs"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setRenamingId(ws.id);
-                            setRenameValue(ws.name);
-                          }}
-                          className="text-text-muted hover:text-primary transition-colors"
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                        </Button>
-                        {workspaces.length > 1 && (
-                          <Button
-                            variant="ghost"
-                            size="icon-xs"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setDeletingWorkspaceId(ws.id);
-                            }}
-                            className="text-error/90 hover:text-error transition-colors"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
-                        )}
-                      </div>
+            {workspaces.map((ws) => {
+              const isRenaming = renamingId === ws.id;
+              const workspaceSelectButton = (
+                <button
+                  type="button"
+                  aria-label={sidebarCollapsed ? ws.name : undefined}
+                  onClick={() => {
+                    onWorkspaceSelect(ws.id);
+                    setActiveFolder(ws.id, null);
+                    onNavSelect("investigation");
+                  }}
+                  className={cn(
+                    "flex flex-1 items-center px-2 py-1.5 rounded transition-all text-left focus-ring overflow-hidden border border-transparent bg-transparent cursor-pointer",
+                    activeNav === "investigation" && activeWorkspaceId === ws.id && !activeFolderId
+                      ? "text-primary font-medium"
+                      : "text-text-secondary group-hover:text-text-primary",
+                    sidebarCollapsed && "justify-center px-0",
+                  )}
+                >
+                  <div className="relative flex items-center justify-center">
+                    <Database
+                      className={cn(
+                        "h-4 w-4 shrink-0 transition-colors",
+                        activeNav === "investigation" && activeWorkspaceId === ws.id
+                          ? "text-primary"
+                          : "text-text-muted",
+                      )}
+                    />
+                    {activeWorkspaceId === ws.id && isHierarchyLoading && (
+                      <div className="absolute -inset-1 bg-primary/20 rounded-full animate-ping opacity-50" />
                     )}
                   </div>
-                );
+                  {!sidebarCollapsed && (
+                    <span className="flex-1 truncate ml-3 font-medium">{ws.name}</span>
+                  )}
+                </button>
+              );
 
-                let finalItem = WorkspaceItem;
-                if (isRenaming) {
-                  finalItem = (
-                    <div className="px-1 py-1 flex items-center gap-1">
-                      <input
-                        value={renameValue}
-                        onChange={(e) => setRenameValue(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") {
-                            handleConfirmRename(ws.id);
-                          }
-                          if (e.key === "Escape") {
-                            setRenamingId(null);
-                          }
-                        }}
-                        className="flex-1 bg-black/40 border border-primary/30 rounded px-2 py-0.5 text-xs text-text-primary outline-none"
-                      />
-                      <Button
+              const WorkspaceItem = (
+                <div
+                  className={cn(
+                    "group w-full flex items-center px-1 py-1 text-[13px] rounded-md transition-all text-left overflow-hidden",
+                    activeNav === "investigation" && activeWorkspaceId === ws.id
+                      ? "bg-primary/10 border border-primary/20"
+                      : "hover:bg-bg-hover",
+                    sidebarCollapsed && "justify-center",
+                  )}
+                >
+                  <div className="flex flex-1 items-center overflow-hidden">
+                    {sidebarCollapsed ? (
+                      <Tooltip>
+                        <TooltipTrigger render={workspaceSelectButton} />
+                        <TooltipContent
+                          side="right"
+                          className="bg-bg-surface-bright border-border text-text-primary"
+                        >
+                          {ws.name}
+                        </TooltipContent>
+                      </Tooltip>
+                    ) : (
+                      workspaceSelectButton
+                    )}
+                  </div>
+                  {!sidebarCollapsed && (
+                    <HoverActionBar mode="compact" className="gap-1 shrink-0 pr-1">
+                      <IconButton
+                        icon={<Pencil className="h-3.5 w-3.5" />}
+                        label={`Rename ${ws.name}`}
                         variant="ghost"
                         size="icon-xs"
-                        onClick={() => handleConfirmRename(ws.id)}
-                        className="text-primary"
-                      >
-                        <Check className="h-3.5 w-3.5" />
-                      </Button>
-                    </div>
-                  );
-                } else if (sidebarCollapsed) {
-                  finalItem = (
-                    <Tooltip key={ws.id}>
-                      <TooltipTrigger className="w-full">{WorkspaceItem}</TooltipTrigger>
-                      <TooltipContent
-                        side="right"
-                        className="bg-bg-surface-bright border-border text-text-primary"
-                      >
-                        {ws.name}
-                      </TooltipContent>
-                    </Tooltip>
-                  );
-                }
-
-                return (
-                  <div key={ws.id} className="w-full">
-                    {finalItem}
-                    {activeWorkspaceId === ws.id && !sidebarCollapsed && ws.hierarchy && (
-                      <div className="ml-4 mt-1 border-l border-border-subtle/30 pl-2">
-                        <HierarchyTree
-                          node={ws.hierarchy}
-                          workspaceId={ws.id}
-                          activeSourceId={ws.activeSourceId}
-                          activeFolderId={ws.activeFolderId}
-                          isNavActive={activeNav === "investigation"}
-                          onNavSelect={onNavSelect}
+                        showTooltip={false}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setRenamingId(ws.id);
+                          setRenameValue(ws.name);
+                        }}
+                        className="text-text-muted hover:text-primary transition-colors"
+                      />
+                      {workspaces.length > 1 && (
+                        <IconButton
+                          icon={<Trash2 className="h-3.5 w-3.5" />}
+                          label={`Delete ${ws.name}`}
+                          variant="ghost"
+                          size="icon-xs"
+                          showTooltip={false}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setDeletingWorkspaceId(ws.id);
+                          }}
+                          className="text-error/90 hover:text-error transition-colors"
                         />
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </TooltipProvider>
+                      )}
+                    </HoverActionBar>
+                  )}
+                </div>
+              );
+
+              const finalItem = isRenaming ? (
+                <div className="px-1 py-1 flex items-center gap-1">
+                  <input
+                    aria-label="Rename workspace"
+                    value={renameValue}
+                    onChange={(e) => setRenameValue(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        handleConfirmRename(ws.id);
+                      }
+                      if (e.key === "Escape") {
+                        setRenamingId(null);
+                      }
+                    }}
+                    className="flex-1 bg-black/40 border border-primary/30 rounded px-2 py-0.5 text-xs text-text-primary focus-ring"
+                  />
+                  <IconButton
+                    icon={<Check className="h-3.5 w-3.5" />}
+                    label="Confirm rename"
+                    variant="ghost"
+                    size="icon-xs"
+                    showTooltip={false}
+                    onClick={() => handleConfirmRename(ws.id)}
+                    className="text-primary"
+                  />
+                </div>
+              ) : (
+                WorkspaceItem
+              );
+
+              return (
+                <div key={ws.id} className="w-full">
+                  {finalItem}
+                  {activeWorkspaceId === ws.id && !sidebarCollapsed && ws.hierarchy && (
+                    <div className="ml-4 mt-1 border-l border-border-subtle/30 pl-2">
+                      <HierarchyTree
+                        node={ws.hierarchy}
+                        workspaceId={ws.id}
+                        activeSourceId={ws.activeSourceId}
+                        activeFolderId={ws.activeFolderId}
+                        isNavActive={activeNav === "investigation"}
+                        onNavSelect={onNavSelect}
+                      />
+                    </div>
+                  )}
+                </div>
+              );
+            })}
 
             {isAdding && !sidebarCollapsed && (
               <div className="px-2 pt-1 flex items-center gap-1">
                 <input
                   ref={inputRef}
+                  aria-label="New workspace name"
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   placeholder="Workspace..."
@@ -349,47 +339,47 @@ function SidebarImpl({
                       handleCancelAdd();
                     }
                   }}
-                  className="w-full bg-black/40 border border-primary/30 rounded px-2 py-1 text-xs text-text-primary outline-none"
+                  className="w-full bg-black/40 border border-primary/30 rounded px-2 py-1 text-xs text-text-primary focus-ring"
                 />
-                <Button
+                <IconButton
+                  icon={<Check className="h-3.5 w-3.5" />}
+                  label="Confirm new workspace"
                   variant="ghost"
                   size="icon-xs"
+                  showTooltip={false}
                   onClick={handleConfirmAdd}
                   className="text-primary"
-                >
-                  <Check className="h-3.5 w-3.5" />
-                </Button>
-                <Button
+                />
+                <IconButton
+                  icon={<X className="h-3.5 w-3.5" />}
+                  label="Cancel new workspace"
                   variant="ghost"
                   size="icon-xs"
+                  showTooltip={false}
                   onClick={handleCancelAdd}
                   className="text-text-muted"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </Button>
+                />
               </div>
             )}
           </div>
         </ScrollArea>
 
         <div className="mt-auto border-t border-border-subtle bg-bg-sidebar px-2 py-3 space-y-1 overflow-hidden shrink-0">
-          <TooltipProvider delay={0}>
-            <SidebarNavItem
-              icon={<LayoutDashboard className="h-4 w-4" />}
-              label="Dashboard"
-              active={activeNav === "dashboard"}
-              collapsed={sidebarCollapsed}
-              onClick={() => onNavSelect("dashboard")}
-            />
+          <SidebarNavItem
+            icon={<LayoutDashboard className="h-4 w-4" />}
+            label="Dashboard"
+            active={activeNav === "dashboard"}
+            collapsed={sidebarCollapsed}
+            onClick={() => onNavSelect("dashboard")}
+          />
 
-            <SidebarNavItem
-              icon={<Settings className="h-4 w-4" />}
-              label="Settings"
-              active={activeNav === "settings"}
-              collapsed={sidebarCollapsed}
-              onClick={() => onNavSelect("settings")}
-            />
-          </TooltipProvider>
+          <SidebarNavItem
+            icon={<Settings className="h-4 w-4" />}
+            label="Settings"
+            active={activeNav === "settings"}
+            collapsed={sidebarCollapsed}
+            onClick={() => onNavSelect("settings")}
+          />
         </div>
         <ConfirmationDialog
           isOpen={deletingWorkspaceId !== null}

@@ -111,7 +111,7 @@ export function TailSwitch({
             }
           }}
           className={cn(
-            "relative inline-flex items-center gap-2 rounded-full border px-3 h-8 text-xs font-medium transition-all duration-200 select-none cursor-pointer outline-none",
+            "relative inline-flex items-center gap-2 rounded-full border px-3 h-8 text-xs font-medium transition-all duration-200 select-none cursor-pointer",
             checked && !effectiveDisabled
               ? "border-emerald-500/40 bg-emerald-950/60 text-emerald-400 shadow-[0_0_12px_0_rgba(52,211,153,0.15)] hover:bg-emerald-900/60"
               : "border-zinc-700/80 bg-zinc-900/90 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100",

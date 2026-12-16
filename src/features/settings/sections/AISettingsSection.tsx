@@ -286,7 +286,7 @@ export function AISettingsSection({
           onChange={(e) => update("ai_system_prompt", e.target.value, false)}
           onBlur={() => onSave(settings)}
           rows={6}
-          className="w-full px-4 py-3 rounded-2xl text-xs font-mono bg-bg-surface border border-border text-text-primary placeholder:text-text-muted/30 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 resize-none transition-all"
+          className="w-full px-4 py-3 rounded-2xl text-xs font-mono bg-bg-surface border border-border text-text-primary placeholder:text-text-muted/30 focus-ring resize-none transition-all"
         />
       </div>
 

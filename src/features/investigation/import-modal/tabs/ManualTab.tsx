@@ -22,7 +22,7 @@ export function ManualTab({ manualLogs, setManualLogs, onIngestManual }: ManualT
               "[2024-03-27 10:00:00] INFO Engine started...\n[2024-03-27 10:00:01] ERROR Connection refused"
             }
             rows={8}
-            className="relative w-full px-5 py-4 rounded-2xl text-xs font-mono bg-bg-surface border border-border text-text-primary placeholder:text-text-muted/20 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary/10 resize-none transition-all"
+            className="relative w-full px-5 py-4 rounded-2xl text-xs font-mono bg-bg-surface border border-border text-text-primary placeholder:text-text-muted/20 focus-ring resize-none transition-all"
             value={manualLogs}
             onChange={(e) => setManualLogs(e.target.value)}
           />

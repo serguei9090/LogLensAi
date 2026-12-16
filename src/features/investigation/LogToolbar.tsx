@@ -260,7 +260,8 @@ export function LogToolbar({
             <DropdownMenu>
               <DropdownMenuTrigger
                 disabled={!_activeSourceId}
-                className="p-1.5 rounded-md hover:bg-bg-hover text-text-muted hover:text-text-primary transition-colors ml-1 disabled:opacity-50 disabled:pointer-events-none cursor-pointer outline-none"
+                aria-label="Saved Filter & Highlight Views"
+                className="p-1.5 rounded-md hover:bg-bg-hover text-text-muted hover:text-text-primary transition-colors ml-1 disabled:opacity-50 disabled:pointer-events-none cursor-pointer"
                 title="Saved Filter & Highlight Views"
               >
                 <Bookmark className="size-4" />
@@ -314,6 +315,7 @@ export function LogToolbar({
                   ? "bg-primary/10 border-primary/20 text-primary ring-1 ring-primary/30 shadow-[0_0_12px_rgba(var(--color-primary-rgb),0.15)]"
                   : "bg-bg-surface-bright/50 border-border-subtle text-text-muted hover:text-text-primary",
               )}
+              aria-label={isSidebarOpen ? "Close AI Assistant" : "Open AI Assistant"}
               title={isSidebarOpen ? "Close AI Assistant" : "Open AI Assistant"}
             >
               <Sparkles

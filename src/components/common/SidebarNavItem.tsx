@@ -24,21 +24,24 @@ export function SidebarNavItem({
   badge,
   className,
 }: Readonly<SidebarNavItemProps>) {
-  const navContent = (
+  const buttonClassName = cn(
+    "flex items-center px-3 py-2.5 text-sm rounded-md transition-all text-left overflow-hidden border-none bg-transparent w-full h-auto",
+    active
+      ? "bg-primary/10 text-primary font-medium border border-primary/20 cursor-default"
+      : "text-text-secondary hover:bg-bg-hover hover:text-text-primary cursor-pointer",
+    disabled && "opacity-40 cursor-not-allowed",
+    collapsed ? "justify-center" : "gap-3",
+    className,
+  );
+
+  const navButton = (
     <Button
       type="button"
       variant="ghost"
       disabled={disabled || active}
       onClick={disabled ? undefined : onClick}
-      className={cn(
-        "flex items-center px-3 py-2.5 text-sm rounded-md transition-all text-left outline-none overflow-hidden border-none bg-transparent w-full h-auto",
-        active
-          ? "bg-primary/10 text-primary font-medium border border-primary/20 cursor-default"
-          : "text-text-secondary hover:bg-bg-hover hover:text-text-primary cursor-pointer",
-        disabled && "opacity-40 cursor-not-allowed",
-        collapsed ? "justify-center" : "gap-3",
-        className,
-      )}
+      aria-label={collapsed ? (badge ? `${label} (${badge})` : label) : undefined}
+      className={buttonClassName}
     >
       <span className="shrink-0">{icon}</span>
       {!collapsed && <span className="flex-1 whitespace-nowrap truncate">{label}</span>}
@@ -53,7 +56,7 @@ export function SidebarNavItem({
   if (collapsed) {
     return (
       <Tooltip>
-        <TooltipTrigger className="w-full">{navContent}</TooltipTrigger>
+        <TooltipTrigger render={navButton} />
         <TooltipContent
           side="right"
           className="bg-bg-surface-bright border-border text-text-primary"
@@ -64,5 +67,5 @@ export function SidebarNavItem({
     );
   }
 
-  return navContent;
+  return navButton;
 }

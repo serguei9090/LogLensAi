@@ -1,3 +1,4 @@
+import { IconButton } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
@@ -27,6 +28,11 @@ interface DiagnosticSidebarProps {
 export function DiagnosticSidebar({ open, onClose, data, loading }: DiagnosticSidebarProps) {
   return (
     <div
+      // biome-ignore lint/a11y/useSemanticElements: Animated slide-over drawer uses ARIA dialog with inert when closed
+      role="dialog"
+      aria-modal={open}
+      aria-label="AI Diagnostics"
+      inert={!open}
       className={cn(
         "fixed inset-y-0 right-0 w-96 bg-bg-surface-bright border-l border-border shadow-2xl transform transition-transform duration-300 ease-in-out z-50 flex flex-col",
         open ? "translate-x-0" : "translate-x-full",
@@ -37,14 +43,14 @@ export function DiagnosticSidebar({ open, onClose, data, loading }: DiagnosticSi
           <Activity className="h-5 w-5" />
           <h2>AI Diagnostics</h2>
         </div>
-        <Button
+        <IconButton
+          icon={<X className="h-4 w-4" />}
+          label="Close AI Diagnostics"
           variant="ghost"
           size="icon"
           onClick={onClose}
           className="h-8 w-8 text-text-muted hover:text-text-primary"
-        >
-          <X className="h-4 w-4" />
-        </Button>
+        />
       </div>
 
       <ScrollArea className="flex-1 p-5">
