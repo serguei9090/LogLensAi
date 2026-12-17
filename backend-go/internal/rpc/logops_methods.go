@@ -1,6 +1,8 @@
 package rpc
 
 import (
+	"encoding/json"
+
 	"loglensai/backend-go/internal/app"
 	"loglensai/backend-go/internal/models"
 )
@@ -27,12 +29,29 @@ import (
 // pass's scope) -- that integration step is left for a follow-up once every
 // method-group owner's Register* function exists side by side.
 func RegisterLogOpsMethods(r *Registry, a *app.App) {
+	RegisterLogOpsMethodsForTransport(r, a, true)
+}
+
+// RegisterLogOpsMethodsForTransport registers all log-operations RPC methods.
+// When allowDiskExport is false (e.g. for the HTTP transport), export_logs is
+// registered with a handler that returns an explicit JSON-RPC error instead of
+// writing files to disk.
+func RegisterLogOpsMethodsForTransport(r *Registry, a *app.App, allowDiskExport bool) {
 	r.RegisterWithModel("delete_logs", paramModels["delete_logs"], appHandler(func(req models.DeleteLogsRequest) (any, *models.RPCError) {
 		return a.DeleteLogs(req)
 	}))
-	r.RegisterWithModel("export_logs", paramModels["export_logs"], appHandler(func(req models.ExportLogsRequest) (any, *models.RPCError) {
-		return a.ExportLogs(req)
-	}))
+	if allowDiskExport {
+		r.RegisterWithModel("export_logs", paramModels["export_logs"], appHandler(func(req models.ExportLogsRequest) (any, *models.RPCError) {
+			return a.ExportLogs(req)
+		}))
+	} else {
+		r.Register("export_logs", func(_ json.RawMessage) (any, *models.RPCError) {
+			return nil, &models.RPCError{
+				Code:    CodeMethodNotFound,
+				Message: "export_logs is disabled over HTTP transport",
+			}
+		})
+	}
 	r.RegisterWithModel("get_sample_lines", paramModels["get_sample_lines"], appHandler(func(req models.GetSampleLinesRequest) (any, *models.RPCError) {
 		return a.GetSampleLines(req)
 	}))

@@ -45,9 +45,11 @@ type App struct {
 	Shared   *ingestion.SharedSourceManager
 	Cluster  *clustering.Worker
 
-	startTime time.Time
-	dataDir   string
-	drainDir  string
+	startTime         time.Time
+	dataDir           string
+	drainDir          string
+	exportDir         string
+	allowedExportDirs []string
 
 	metaResolver *metadataConfigResolver
 
@@ -123,6 +125,7 @@ func NewApp(dbPath string) (*App, error) {
 		startTime:   time.Now(),
 		dataDir:     dataDir,
 		drainDir:    filepath.Join(dataDir, "drain"),
+		exportDir:   filepath.Join(dataDir, "exports"),
 		miners:      make(map[string]*drain3.Miner),
 		tailers:     make(map[string]*ingestion.FileTailer),
 		LayaManager: layaManager,
@@ -223,4 +226,23 @@ func (a *App) Close() error {
 // DataDir exposes the per-process app data directory.
 func (a *App) DataDir() string {
 	return a.dataDir
+}
+
+// ExportDir exposes the default directory to which export_logs writes are
+// confined.
+func (a *App) ExportDir() string {
+	return a.exportDir
+}
+
+// SetAllowedExportDirs configures additional directories (beyond ExportDir)
+// that export_logs is permitted to write into (e.g. a Tauri-approved allowlist).
+func (a *App) SetAllowedExportDirs(dirs ...string) {
+	cleaned := make([]string, 0, len(dirs))
+	for _, d := range dirs {
+		if d == "" {
+			continue
+		}
+		cleaned = append(cleaned, filepath.Clean(d))
+	}
+	a.allowedExportDirs = cleaned
 }
