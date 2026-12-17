@@ -1,3 +1,4 @@
+import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { callSidecar } from "@/lib/hooks/useSidecarBridge";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -108,18 +109,6 @@ export function CustomParserModal({
     }
   }, []);
 
-  useEffect(() => {
-    const element = sampleContainerRef.current;
-    if (element) {
-      element.addEventListener("mouseup", handleMouseUp);
-    }
-    return () => {
-      if (element) {
-        element.removeEventListener("mouseup", handleMouseUp);
-      }
-    };
-  }, [handleMouseUp]);
-
   // 3. Update Regex from Mapping
   useEffect(() => {
     const newPattern = generateRegexFromMapping(mapping);
@@ -171,23 +160,35 @@ export function CustomParserModal({
     toast.success("Severity mapped");
   };
 
-  if (!isOpen) {
-    return null;
-  }
-
   return (
     <TooltipProvider delay={200}>
-      <div className="fixed inset-0 z-[200] flex flex-col overflow-y-auto py-8 px-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-300">
-        <div className="max-w-5xl w-full my-auto mx-auto min-h-[520px] flex flex-col bg-bg-app border border-border-subtle rounded-2xl shadow-2xl overflow-hidden ring-1 ring-white/10">
-          <ParserHeader hasTimestampMapping={Boolean(mapping.timestamp)} onClose={onClose} />
+      <Dialog
+        open={isOpen}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) {
+            onClose();
+          }
+        }}
+      >
+        <DialogContent
+          showCloseButton={false}
+          overlayClassName="z-[200] bg-black/85 backdrop-blur-md"
+          className="z-[200] max-w-5xl w-[calc(100%-2rem)] max-h-[calc(100vh-4rem)] min-h-[520px] p-0 gap-0 flex flex-col bg-bg-app border border-border-subtle rounded-2xl shadow-2xl overflow-hidden ring-1 ring-white/10"
+        >
+          <ParserHeader
+            hasTimestampMapping={Boolean(mapping.timestamp)}
+            onClose={onClose}
+            useDialogTitle
+          />
 
-          <div className="flex-1 flex min-h-0 divide-x divide-border/40">
+          <div className="flex-1 flex min-h-0 overflow-y-auto divide-x divide-border/40">
             <SampleViewer
               samples={samples}
               isLoading={isLoading}
               sourceId={sourceId}
               mapping={mapping}
               containerRef={sampleContainerRef}
+              onMouseUp={handleMouseUp}
             />
 
             <ExtractionPanel
@@ -201,16 +202,16 @@ export function CustomParserModal({
               onSave={handleSave}
             />
           </div>
-        </div>
-      </div>
 
-      {activeSelection && (
-        <SelectionToolbar
-          selection={activeSelection}
-          onMapTimestamp={handleMapTimestamp}
-          onMapLevel={handleMapLevel}
-        />
-      )}
+          {activeSelection && (
+            <SelectionToolbar
+              selection={activeSelection}
+              onMapTimestamp={handleMapTimestamp}
+              onMapLevel={handleMapLevel}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
     </TooltipProvider>
   );
 }

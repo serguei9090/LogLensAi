@@ -1,12 +1,18 @@
 import { IconButton } from "@/components/common";
+import { DialogTitle } from "@/components/ui/dialog";
 import { Terminal, X } from "lucide-react";
 
 interface ParserHeaderProps {
   hasTimestampMapping: boolean;
   onClose: () => void;
+  useDialogTitle?: boolean;
 }
 
-export function ParserHeader({ hasTimestampMapping, onClose }: ParserHeaderProps) {
+export function ParserHeader({
+  hasTimestampMapping,
+  onClose,
+  useDialogTitle = false,
+}: ParserHeaderProps) {
   return (
     <div className="flex items-center justify-between px-8 py-6 border-b border-border/40 bg-white/5">
       <div className="flex items-center gap-4">
@@ -14,7 +20,13 @@ export function ParserHeader({ hasTimestampMapping, onClose }: ParserHeaderProps
           <Terminal className="size-5" />
         </div>
         <div>
-          <h2 className="text-lg font-bold text-text-primary tracking-tight">Parser Architect</h2>
+          {useDialogTitle ? (
+            <DialogTitle className="text-lg font-bold text-text-primary tracking-tight">
+              Parser Architect
+            </DialogTitle>
+          ) : (
+            <h2 className="text-lg font-bold text-text-primary tracking-tight">Parser Architect</h2>
+          )}
           <div className="flex items-center gap-2 mt-0.5">
             <p className="text-xs text-text-muted uppercase tracking-widest font-medium">
               Log Translation Engine
@@ -29,6 +41,8 @@ export function ParserHeader({ hasTimestampMapping, onClose }: ParserHeaderProps
       <IconButton
         icon={<X className="size-5" />}
         label="Close Parser Architect"
+        title="Close Parser Architect"
+        showTooltip={false}
         variant="ghost"
         size="icon"
         onClick={onClose}

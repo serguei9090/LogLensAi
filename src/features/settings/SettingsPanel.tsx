@@ -337,72 +337,83 @@ export function SettingsPanel({ onSave }: { readonly onSave: (settings: AppSetti
       </main>
 
       {/* Add Skill Modal overlay */}
-      {isSkillModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-bg-surface border border-border-subtle rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
-            <div className="flex items-center justify-between p-4 border-b border-white/5 bg-white/[0.02]">
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <FolderOpen className="size-4 text-primary" />
-                Add Custom AI Skill
-              </h3>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                onClick={() => setIsSkillModalOpen(false)}
-                className="p-1 hover:bg-white/10 rounded-md transition-colors text-text-muted hover:text-white"
-              >
-                <X className="size-4" />
-              </Button>
-            </div>
+      <Dialog open={isSkillModalOpen} onOpenChange={setIsSkillModalOpen}>
+        <DialogContent
+          showCloseButton={false}
+          overlayClassName="bg-black/60 backdrop-blur-sm"
+          className="bg-bg-surface border border-border-subtle rounded-2xl w-full max-w-lg p-0 gap-0 shadow-2xl overflow-hidden flex flex-col max-h-[85vh]"
+        >
+          <div className="flex items-center justify-between p-4 border-b border-white/5 bg-white/[0.02]">
+            <DialogTitle className="text-sm font-bold text-white flex items-center gap-2">
+              <FolderOpen className="size-4 text-primary" />
+              Add Custom AI Skill
+            </DialogTitle>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Close Add Custom AI Skill modal"
+              onClick={() => setIsSkillModalOpen(false)}
+              className="p-1 hover:bg-white/10 rounded-md transition-colors text-text-muted hover:text-white"
+            >
+              <X className="size-4" />
+            </Button>
+          </div>
 
-            <div className="p-5 space-y-5 overflow-y-auto custom-scrollbar">
-              <div className="space-y-4">
-                <div className="p-3 bg-primary/10 border border-primary/20 rounded-xl">
-                  <p className="text-xs text-primary/90 leading-relaxed font-medium">
-                    Skills allow you to create custom AI capabilities using the{" "}
-                    <code>.agents/skills/</code> architecture. Upload a valid skill folder
-                    containing a <code>SKILL.md</code>.
-                  </p>
-                </div>
+          <div className="p-5 space-y-5 overflow-y-auto custom-scrollbar">
+            <div className="space-y-4">
+              <div className="p-3 bg-primary/10 border border-primary/20 rounded-xl">
+                <p className="text-xs text-primary/90 leading-relaxed font-medium">
+                  Skills allow you to create custom AI capabilities using the{" "}
+                  <code>.agents/skills/</code> architecture. Upload a valid skill folder containing
+                  a <code>SKILL.md</code>.
+                </p>
+              </div>
 
-                <div className="space-y-3">
-                  <SectionLabel>Skill Name</SectionLabel>
+              <div className="space-y-3">
+                <SectionLabel htmlFor="custom-skill-name">Skill Name</SectionLabel>
+                <input
+                  id="custom-skill-name"
+                  placeholder="e.g. log-summarizer"
+                  className="w-full px-4 py-2.5 rounded-xl text-xs bg-bg-surface border border-border text-text-primary placeholder:text-text-muted/30 focus-ring transition-all"
+                />
+
+                <SectionLabel htmlFor="custom-skill-directory">Upload Skill Directory</SectionLabel>
+                <label
+                  htmlFor="custom-skill-directory"
+                  className="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed border-border/60 rounded-xl hover:bg-white/[0.02] hover:border-primary/50 transition-colors cursor-pointer group"
+                >
+                  <div className="flex flex-col items-center justify-center pt-5 pb-6">
+                    <FolderOpen className="size-8 text-text-muted group-hover:text-primary transition-colors mb-2" />
+                    <p className="text-xs text-text-secondary group-hover:text-text-primary font-medium">
+                      Click to select skill folder
+                    </p>
+                    <p className="text-xs text-text-muted mt-1">Must contain a SKILL.md file</p>
+                  </div>
                   <input
-                    placeholder="e.g. log-summarizer"
-                    className="w-full px-4 py-2.5 rounded-xl text-xs bg-bg-surface border border-border text-text-primary placeholder:text-text-muted/30 focus-ring transition-all"
+                    id="custom-skill-directory"
+                    type="file"
+                    className="hidden"
+                    {...({ webkitdirectory: "true" } as Record<string, string>)}
                   />
-
-                  <SectionLabel>Upload Skill Directory</SectionLabel>
-                  <label className="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed border-border/60 rounded-xl hover:bg-white/[0.02] hover:border-primary/50 transition-colors cursor-pointer group">
-                    <div className="flex flex-col items-center justify-center pt-5 pb-6">
-                      <FolderOpen className="size-8 text-text-muted group-hover:text-primary transition-colors mb-2" />
-                      <p className="text-xs text-text-secondary group-hover:text-text-primary font-medium">
-                        Click to select skill folder
-                      </p>
-                      <p className="text-xs text-text-muted mt-1">Must contain a SKILL.md file</p>
-                    </div>
-                    {/* @ts-ignore */}
-                    <input type="file" webkitdirectory="true" className="hidden" />
-                  </label>
-                </div>
+                </label>
               </div>
             </div>
-
-            <div className="p-4 border-t border-white/5 bg-white/[0.01] flex justify-end gap-3 shrink-0">
-              <Button
-                variant="ghost"
-                onClick={() => setIsSkillModalOpen(false)}
-                className="px-4 py-2 text-xs font-semibold text-text-muted hover:text-white transition-colors h-auto"
-              >
-                Cancel
-              </Button>
-              <Button className="px-5 py-2 text-xs font-bold text-white bg-primary hover:bg-primary-hover rounded-lg transition-colors shadow-lg active:scale-95 h-auto">
-                Install Skill
-              </Button>
-            </div>
           </div>
-        </div>
-      )}
+
+          <DialogFooter className="mx-0 mb-0 p-4 border-t border-white/5 bg-white/[0.01] rounded-b-none flex-row justify-end gap-3 shrink-0">
+            <Button
+              variant="ghost"
+              onClick={() => setIsSkillModalOpen(false)}
+              className="px-4 py-2 text-xs font-semibold text-text-muted hover:text-white transition-colors h-auto"
+            >
+              Cancel
+            </Button>
+            <Button className="px-5 py-2 text-xs font-bold text-white bg-primary hover:bg-primary-hover rounded-lg transition-colors shadow-lg active:scale-95 h-auto">
+              Install Skill
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Reset Confirmation Modal */}
       <Dialog open={isResetModalOpen} onOpenChange={setIsResetModalOpen}>
