@@ -1,3 +1,4 @@
+import { DialogTitle } from "@/components/ui/dialog";
 import { Cpu, X } from "lucide-react";
 import type { OrchestratorView } from "../types";
 
@@ -21,7 +22,9 @@ export function OrchestratorHeader({ view, onClose }: OrchestratorHeaderProps) {
           <Cpu className="size-5" />
         </div>
         <div>
-          <h2 className="text-base font-semibold text-white/90 tracking-tight">Orchestrator</h2>
+          <DialogTitle className="text-base font-semibold text-white/90 tracking-tight">
+            Orchestrator
+          </DialogTitle>
           <p className="text-xs text-white/40 uppercase tracking-widest mt-0.5">
             {VIEW_TITLES[view]}
           </p>

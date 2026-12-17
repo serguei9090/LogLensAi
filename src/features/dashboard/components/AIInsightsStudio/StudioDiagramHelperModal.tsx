@@ -1,6 +1,7 @@
 // Assume Role: Frontend Engineer (@frontend)
 
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import {
   Activity,
@@ -13,7 +14,7 @@ import {
   TrendingUp,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 export interface VisualPreset {
   id: string;
@@ -114,21 +115,6 @@ export function StudioDiagramHelperModal({
     setIsOpen(false);
   };
 
-  useEffect(() => {
-    if (!isOpen) {
-      return;
-    }
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setIsOpen(false);
-      }
-    };
-    globalThis.addEventListener("keydown", handleKeyDown);
-    return () => {
-      globalThis.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [isOpen]);
-
   return (
     <>
       {/* Top-Left Floating Button */}
@@ -154,117 +140,109 @@ export function StudioDiagramHelperModal({
       </div>
 
       {/* Modal / Popover Card */}
-      {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-start justify-start p-4 sm:p-6 md:p-8 pointer-events-none animate-in fade-in duration-150">
-          {/* Backdrop click to dismiss */}
-          <div
-            className="fixed inset-0 bg-black/40 backdrop-blur-xs pointer-events-auto"
-            onClick={() => setIsOpen(false)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") {
-                setIsOpen(false);
-              }
-            }}
-          />
-
-          {/* Dialog Container */}
-          <div className="relative mt-12 sm:mt-10 ml-0 sm:ml-4 w-full max-w-xl bg-[#101311]/98 border border-white/15 rounded-2xl shadow-[0_25px_60px_-15px_rgba(0,0,0,0.85)] backdrop-blur-3xl pointer-events-auto overflow-hidden flex flex-col z-10 animate-in zoom-in-95 duration-150">
-            {/* Header */}
-            <div className="flex items-center justify-between px-4 py-3 border-b border-white/5 bg-white/[0.02]">
-              <div className="flex items-center gap-2.5">
-                <div className="p-1.5 rounded-lg bg-primary/10 border border-primary/20 text-primary">
-                  <Sparkles className="size-4" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-semibold text-text-primary">
-                    Diagram & Histogram Blueprints
-                  </h3>
-                  <p className="text-[11px] text-text-muted">
-                    Quickly launch pre-calibrated A2UI visual templates for your active log scope
-                  </p>
-                </div>
+      <Dialog open={isOpen} onOpenChange={setIsOpen}>
+        <DialogContent
+          showCloseButton={false}
+          overlayClassName="bg-black/40 backdrop-blur-xs"
+          className="top-4 left-4 sm:top-6 sm:left-6 md:top-8 md:left-8 translate-x-0 translate-y-0 mt-12 sm:mt-10 ml-0 sm:ml-4 w-[calc(100%-2rem)] max-w-xl p-0 gap-0 bg-[#101311]/98 border border-white/15 rounded-2xl shadow-[0_25px_60px_-15px_rgba(0,0,0,0.85)] backdrop-blur-3xl overflow-hidden flex flex-col"
+        >
+          {/* Header */}
+          <div className="flex items-center justify-between px-4 py-3 border-b border-white/5 bg-white/[0.02]">
+            <div className="flex items-center gap-2.5">
+              <div className="p-1.5 rounded-lg bg-primary/10 border border-primary/20 text-primary">
+                <Sparkles className="size-4" />
               </div>
-              <button
-                type="button"
-                onClick={() => setIsOpen(false)}
-                className="p-1 rounded-lg text-text-muted hover:text-text-primary hover:bg-white/5 transition-colors"
-                title="Close"
-              >
-                <X className="size-4" />
-              </button>
+              <div>
+                <DialogTitle className="text-sm font-semibold text-text-primary">
+                  Diagram & Histogram Blueprints
+                </DialogTitle>
+                <DialogDescription className="text-[11px] text-text-muted">
+                  Quickly launch pre-calibrated A2UI visual templates for your active log scope
+                </DialogDescription>
+              </div>
             </div>
-
-            {/* Filter Tabs */}
-            <div className="flex items-center gap-1.5 px-4 py-2 border-b border-white/5 bg-white/[0.01] overflow-x-auto custom-scrollbar">
-              {(["All", "Histograms", "Metrics", "Tables", "Drilldown"] as const).map((tab) => (
-                <button
-                  key={tab}
-                  type="button"
-                  onClick={() => setActiveTab(tab)}
-                  className={cn(
-                    "px-2.5 py-1 rounded-lg text-xs font-mono transition-colors shrink-0",
-                    activeTab === tab
-                      ? "bg-primary/20 border border-primary/30 text-primary font-semibold"
-                      : "text-text-muted hover:text-text-primary hover:bg-white/5 border border-transparent",
-                  )}
-                >
-                  {tab}
-                </button>
-              ))}
-            </div>
-
-            {/* Preset Cards List */}
-            <div className="p-3 grid grid-cols-1 gap-2 max-h-96 overflow-y-auto custom-scrollbar">
-              {filteredPresets.map((preset) => {
-                const IconComponent = preset.icon;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => handleSelect(preset.prompt)}
-                    className="flex items-start justify-between gap-3 p-3 rounded-xl bg-white/[0.02] hover:bg-white/[0.06] border border-white/5 hover:border-primary/30 transition-all text-left group"
-                  >
-                    <div className="flex items-start gap-3 min-w-0">
-                      <div className={cn("p-2 rounded-lg border shrink-0 mt-0.5", preset.color)}>
-                        <IconComponent className="size-4" />
-                      </div>
-                      <div className="flex flex-col min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-semibold text-text-primary group-hover:text-primary transition-colors">
-                            {preset.title}
-                          </span>
-                          <span className="text-[10px] font-mono px-1.5 py-0.2 rounded border bg-white/5 border-white/10 text-text-muted">
-                            {preset.badge}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-text-muted mt-0.5 leading-relaxed">
-                          {preset.description}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-1 text-xs font-mono text-text-muted group-hover:text-primary shrink-0 self-center">
-                      <span className="hidden sm:inline text-[11px]">Generate</span>
-                      <ChevronRight className="size-3.5 group-hover:translate-x-0.5 transition-transform" />
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Footer */}
-            <div className="px-4 py-2 border-t border-white/5 bg-white/[0.01] flex items-center justify-between text-[11px] font-mono text-text-muted">
-              <span>
-                Tip: Attach specific catalogs with <strong className="text-cyan-400">@</strong>{" "}
-                before generating
-              </span>
-              <span className="text-[10px]">
-                Type <strong className="text-primary">/</strong> in chat for skills
-              </span>
-            </div>
+            <button
+              type="button"
+              onClick={() => setIsOpen(false)}
+              className="p-1 rounded-lg text-text-muted hover:text-text-primary hover:bg-white/5 transition-colors"
+              aria-label="Close Diagram & Histogram Blueprints"
+              title="Close"
+            >
+              <X className="size-4" />
+            </button>
           </div>
-        </div>
-      )}
+
+          {/* Filter Tabs */}
+          <div className="flex items-center gap-1.5 px-4 py-2 border-b border-white/5 bg-white/[0.01] overflow-x-auto custom-scrollbar">
+            {(["All", "Histograms", "Metrics", "Tables", "Drilldown"] as const).map((tab) => (
+              <button
+                key={tab}
+                type="button"
+                aria-pressed={activeTab === tab}
+                onClick={() => setActiveTab(tab)}
+                className={cn(
+                  "px-2.5 py-1 rounded-lg text-xs font-mono transition-colors shrink-0",
+                  activeTab === tab
+                    ? "bg-primary/20 border border-primary/30 text-primary font-semibold"
+                    : "text-text-muted hover:text-text-primary hover:bg-white/5 border border-transparent",
+                )}
+              >
+                {tab}
+              </button>
+            ))}
+          </div>
+
+          {/* Preset Cards List */}
+          <div className="p-3 grid grid-cols-1 gap-2 max-h-96 overflow-y-auto custom-scrollbar">
+            {filteredPresets.map((preset) => {
+              const IconComponent = preset.icon;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => handleSelect(preset.prompt)}
+                  className="flex items-start justify-between gap-3 p-3 rounded-xl bg-white/[0.02] hover:bg-white/[0.06] border border-white/5 hover:border-primary/30 transition-all text-left group"
+                >
+                  <div className="flex items-start gap-3 min-w-0">
+                    <div className={cn("p-2 rounded-lg border shrink-0 mt-0.5", preset.color)}>
+                      <IconComponent className="size-4" />
+                    </div>
+                    <div className="flex flex-col min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-semibold text-text-primary group-hover:text-primary transition-colors">
+                          {preset.title}
+                        </span>
+                        <span className="text-[10px] font-mono px-1.5 py-0.2 rounded border bg-white/5 border-white/10 text-text-muted">
+                          {preset.badge}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-text-muted mt-0.5 leading-relaxed">
+                        {preset.description}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1 text-xs font-mono text-text-muted group-hover:text-primary shrink-0 self-center">
+                    <span className="hidden sm:inline text-[11px]">Generate</span>
+                    <ChevronRight className="size-3.5 group-hover:translate-x-0.5 transition-transform" />
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Footer */}
+          <div className="px-4 py-2 border-t border-white/5 bg-white/[0.01] flex items-center justify-between text-[11px] font-mono text-text-muted">
+            <span>
+              Tip: Attach specific catalogs with <strong className="text-cyan-400">@</strong> before
+              generating
+            </span>
+            <span className="text-[10px]">
+              Type <strong className="text-primary">/</strong> in chat for skills
+            </span>
+          </div>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

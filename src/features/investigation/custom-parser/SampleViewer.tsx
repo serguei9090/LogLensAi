@@ -11,6 +11,7 @@ interface SampleViewerProps {
   sourceId: string;
   mapping: { timestamp?: ParserMapping; level?: ParserMapping };
   containerRef: React.RefObject<HTMLDivElement | null>;
+  onMouseUp?: () => void;
 }
 
 export function SampleViewer({
@@ -19,6 +20,7 @@ export function SampleViewer({
   sourceId,
   mapping,
   containerRef,
+  onMouseUp,
 }: SampleViewerProps) {
   return (
     <div className="flex-[1.5] flex flex-col min-w-0 bg-black/20">
@@ -44,6 +46,7 @@ export function SampleViewer({
       <section
         ref={containerRef}
         aria-label="Log sample container"
+        onMouseUp={onMouseUp}
         className="flex-1 overflow-auto p-0 font-mono text-xs select-text custom-scrollbar bg-bg-surface/20 divide-y divide-white/5"
       >
         {!isLoading && samples.length > 0 ? (

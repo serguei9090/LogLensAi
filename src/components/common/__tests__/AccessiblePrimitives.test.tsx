@@ -123,31 +123,26 @@ describe("Accessible UI Primitives", () => {
   });
 
   describe("DiagnosticSidebar", () => {
-    it("sets dialog ARIA attributes and inert when collapsed", () => {
-      const { container } = render(
+    it("does not render a dialog when closed", () => {
+      render(
         <TooltipProvider delay={0}>
           <DiagnosticSidebar open={false} onClose={vi.fn()} data={null} loading={false} />
         </TooltipProvider>,
       );
 
-      const dialog = container.querySelector('[role="dialog"]') as HTMLElement;
-      expect(dialog).not.toBeNull();
-      expect(dialog.getAttribute("aria-label")).toBe("AI Diagnostics");
-      expect(dialog.getAttribute("aria-modal")).toBe("false");
-      expect(dialog.hasAttribute("inert")).toBe(true);
+      expect(screen.queryByRole("dialog")).toBeNull();
     });
 
-    it("removes inert and exposes a labeled close button when open", () => {
+    it("renders a modal dialog with accessible name and labeled close button when open", () => {
       const onClose = vi.fn();
-      const { container } = render(
+      render(
         <TooltipProvider delay={0}>
           <DiagnosticSidebar open={true} onClose={onClose} data={null} loading={false} />
         </TooltipProvider>,
       );
 
-      const dialog = container.querySelector('[role="dialog"]') as HTMLElement;
+      const dialog = screen.getByRole("dialog", { name: "AI Diagnostics" });
       expect(dialog.getAttribute("aria-modal")).toBe("true");
-      expect(dialog.hasAttribute("inert")).toBe(false);
 
       const closeBtn = screen.getByRole("button", { name: "Close AI Diagnostics" });
       fireEvent.click(closeBtn);

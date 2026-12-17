@@ -1,5 +1,6 @@
 import { SourceSelector } from "@/components/common";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { useIngestionStore } from "@/store/ingestion";
 import { useSettingsStore } from "@/store/settingsStore";
@@ -103,10 +104,6 @@ export function ImportFeedModal({
     };
   }, [open, setLocalPath]);
 
-  if (!open) {
-    return null;
-  }
-
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
     setIsDragOver(true);
@@ -162,34 +159,41 @@ export function ImportFeedModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <button
-        type="button"
-        disabled={isProcessing}
-        className={cn(
-          "absolute inset-0 bg-bg-base/90 backdrop-blur-xl border-none outline-none appearance-none",
+    <Dialog
+      open={open}
+      disablePointerDismissal={isProcessing}
+      onOpenChange={(nextOpen, eventDetails) => {
+        if (!nextOpen && isProcessing) {
+          eventDetails.cancel();
+          return;
+        }
+        onOpenChange(nextOpen);
+      }}
+    >
+      <DialogContent
+        showCloseButton={false}
+        overlayClassName={cn(
+          "bg-bg-base/90 backdrop-blur-xl",
           isProcessing ? "cursor-not-allowed" : "cursor-default",
         )}
-        onClick={() => {
-          if (!isProcessing) {
-            onOpenChange(false);
-          }
-        }}
-        aria-label="Close modal"
-      />
-
-      <div className="relative z-10 w-full max-w-[560px] bg-bg-surface border border-border rounded-[2rem] shadow-[0_30px_60px_-15px_rgba(0,0,0,0.8)] overflow-hidden animate-in zoom-in-95 fade-in duration-300">
+        className="w-full max-w-[560px] p-0 gap-0 block bg-bg-surface border border-border rounded-[2rem] shadow-[0_30px_60px_-15px_rgba(0,0,0,0.8)] overflow-hidden"
+      >
         <div className="flex items-center justify-between px-8 py-6 border-b border-border/50 bg-white/[0.03]">
           <div>
             <div className="flex items-center gap-2 mb-0.5">
-              <h2 className="text-lg font-bold text-text-primary tracking-tight">Ingest Source</h2>
+              <DialogTitle className="text-lg font-bold text-text-primary tracking-tight">
+                Ingest Source
+              </DialogTitle>
             </div>
-            <p className="text-xs text-text-muted">Connect a data source for real-time analysis</p>
+            <DialogDescription className="text-xs text-text-muted">
+              Connect a data source for real-time analysis
+            </DialogDescription>
           </div>
           <Button
             variant="ghost"
             size="icon-sm"
             data-testid="close-import-modal"
+            aria-label="Close modal"
             disabled={isProcessing}
             onClick={() => {
               if (!isProcessing) {
@@ -266,7 +270,7 @@ export function ImportFeedModal({
             />
           )}
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
