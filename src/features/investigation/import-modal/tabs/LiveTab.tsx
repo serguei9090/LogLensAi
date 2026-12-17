@@ -60,7 +60,7 @@ export function LiveTab({
             >
               Syslog (UDP)
             </span>
-            <span className="text-xs text-text-muted/60">Passive listening on port 514</span>
+            <span className="text-xs text-text-muted">Passive listening on port 514</span>
           </Button>
 
           <Button
@@ -88,7 +88,7 @@ export function LiveTab({
             >
               HTTP API
             </span>
-            <span className="text-xs text-text-muted/60">POST endpoint on port 5002</span>
+            <span className="text-xs text-text-muted">POST endpoint on port 5002</span>
           </Button>
         </div>
 
@@ -114,9 +114,7 @@ export function LiveTab({
             <div className="space-y-4">
               {liveHttp && (
                 <div className="space-y-2">
-                  <span className="text-xs font-semibold text-text-muted/60 ml-1">
-                    HTTP ENDPOINT
-                  </span>
+                  <span className="text-xs font-semibold text-text-muted ml-1">HTTP ENDPOINT</span>
                   <div className="bg-bg-surface/50 border border-border p-3 rounded-xl font-mono text-xs text-primary break-all">
                     POST http://localhost:{settings.ingestion_http_port}/ingest/{activeWorkspaceId}/
                     {liveName || "my-collection"}
@@ -126,7 +124,7 @@ export function LiveTab({
 
               {liveSyslog && (
                 <div className="space-y-2">
-                  <span className="text-xs font-semibold text-text-muted/60 ml-1">
+                  <span className="text-xs font-semibold text-text-muted ml-1">
                     SYSLOG TARGET (UDP)
                   </span>
                   <div className="bg-bg-surface/50 border border-border p-3 rounded-xl font-mono text-xs text-primary">

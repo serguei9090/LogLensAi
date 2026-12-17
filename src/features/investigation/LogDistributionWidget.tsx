@@ -218,12 +218,10 @@ export function LogDistributionWidget({
     if (data.length === 0) {
       return (
         <div className="absolute inset-0 flex flex-col items-center justify-center bg-bg-base/80 z-20">
-          <div className="text-text-muted/50 text-xs mb-1">
+          <div className="text-text-muted text-xs mb-1">
             No logs matching criteria in this range
           </div>
-          {isTailing && (
-            <div className="text-[10px] text-text-muted/30">Waiting for live data...</div>
-          )}
+          {isTailing && <div className="text-[10px] text-text-muted">Waiting for live data...</div>}
         </div>
       );
     }

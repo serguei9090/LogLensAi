@@ -108,7 +108,7 @@ export function AISettingsSection({
               onBlur={() => onSave(settings)}
               placeholder="http://localhost:11434"
             />
-            <p className="text-xs text-text-muted/60 px-1">Local Ollama instance URL.</p>
+            <p className="text-xs text-text-muted px-1">Local Ollama instance URL.</p>
           </div>
         )}
 
@@ -133,7 +133,7 @@ export function AISettingsSection({
               onBlur={() => onSave(settings)}
               placeholder="http://localhost:1234/v1"
             />
-            <p className="text-xs text-text-muted/60 px-1">
+            <p className="text-xs text-text-muted px-1">
               Local LM Studio API URL (usually port 1234).
             </p>
           </div>
@@ -199,7 +199,7 @@ export function AISettingsSection({
                     {showApiKey ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                   </button>
                 </div>
-                <p className="text-xs text-text-muted/50 px-1">
+                <p className="text-xs text-text-muted px-1">
                   {settings.ai_provider === "openrouter"
                     ? "OpenRouter API Key. Stored securely in local DuckDB settings."
                     : settings.ai_provider === "openai"
@@ -238,7 +238,7 @@ export function AISettingsSection({
               onBlur={() => onSave(settings)}
               placeholder="http://localhost:1234/v1 or https://api.groq.com/openai/v1"
             />
-            <p className="text-xs text-text-muted/50 px-1">
+            <p className="text-xs text-text-muted px-1">
               Protocol & host for the OpenAI-compatible endpoint (e.g., LM Studio, Groq, vLLM).
             </p>
           </div>
@@ -255,7 +255,7 @@ export function AISettingsSection({
               onBlur={() => onSave(settings)}
               placeholder="https://openrouter.ai/api/v1"
             />
-            <p className="text-xs text-text-muted/50 px-1">
+            <p className="text-xs text-text-muted px-1">
               OpenRouter API gateway endpoint (default: https://openrouter.ai/api/v1).
             </p>
           </div>
@@ -286,7 +286,7 @@ export function AISettingsSection({
           onChange={(e) => update("ai_system_prompt", e.target.value, false)}
           onBlur={() => onSave(settings)}
           rows={6}
-          className="w-full px-4 py-3 rounded-2xl text-xs font-mono bg-bg-surface border border-border text-text-primary placeholder:text-text-muted/30 focus-ring resize-none transition-all"
+          className="w-full px-4 py-3 rounded-2xl text-xs font-mono bg-bg-surface border border-border text-text-primary placeholder:text-text-muted focus-ring resize-none transition-all"
         />
       </div>
 

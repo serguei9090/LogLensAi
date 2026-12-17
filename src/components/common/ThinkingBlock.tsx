@@ -133,12 +133,12 @@ export function ThinkingBlock({
             type="button"
             onClick={() => setIsExpanded(true)}
             className={cn(
-              "text-xs font-mono text-text-muted/70 pl-6 pr-3 py-1 rounded-md bg-bg-surface-subtle/40 border border-border-subtle/30 truncate max-w-full cursor-pointer hover:text-text-secondary hover:border-border-subtle transition-all select-none flex items-center gap-2 text-left focus-ring",
+              "text-xs font-mono text-text-muted pl-6 pr-3 py-1 rounded-md bg-bg-surface-subtle/40 border border-border-subtle/30 truncate max-w-full cursor-pointer hover:text-text-secondary hover:border-border-subtle transition-all select-none flex items-center gap-2 text-left focus-ring",
               isStreaming && "border-amber-500/20 text-amber-200/70 bg-amber-500/5",
             )}
             title="Click to expand reasoning trail"
           >
-            <span className="text-xs uppercase font-semibold text-text-muted/50 tracking-wider">
+            <span className="text-xs uppercase font-semibold text-text-muted tracking-wider">
               trail:
             </span>
             <span className="truncate">{latestThoughtLine}</span>

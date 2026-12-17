@@ -58,7 +58,7 @@ export function ConfirmationDialog({
               onConfirm();
               onOpenChange(false);
             }}
-            className={`${variant === "destructive" ? "bg-error hover:bg-error-dark" : "bg-primary hover:bg-primary-dark"} text-white h-10 px-6 rounded-lg font-semibold transition-all shadow-lg shadow-black/20`}
+            className="h-10 px-6 rounded-lg font-semibold transition-all shadow-lg shadow-black/20"
           >
             {confirmText}
           </Button>

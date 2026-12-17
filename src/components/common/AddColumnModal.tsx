@@ -148,7 +148,7 @@ export function AddColumnModal({ open, onOpenChange, onSave }: AddColumnModalPro
             );
           } else if (regex && !regexError) {
             matchIndicator = (
-              <p className="font-mono text-xs text-text-muted/40 mt-0.5 break-all whitespace-pre-wrap">
+              <p className="font-mono text-xs text-text-muted mt-0.5 break-all whitespace-pre-wrap">
                 → no match
               </p>
             );
@@ -301,7 +301,7 @@ export function AddColumnModal({ open, onOpenChange, onSave }: AddColumnModalPro
           <Button
             onClick={handleSave}
             disabled={!label.trim() || !regex.trim() || !!regexError}
-            className="bg-primary hover:bg-primary/90 text-white font-semibold disabled:opacity-40"
+            className="font-semibold disabled:opacity-40"
           >
             <Plus className="size-4 mr-1.5" />
             Add Column

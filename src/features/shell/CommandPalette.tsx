@@ -214,7 +214,7 @@ export function CommandPalette({ open, onOpenChange, onNavSelect }: CommandPalet
               navigate
             </span>
           </div>
-          <span className="font-mono text-text-muted/60 uppercase tracking-widest">
+          <span className="font-mono text-text-muted uppercase tracking-widest">
             Command Palette
           </span>
         </div>

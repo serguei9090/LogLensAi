@@ -147,7 +147,7 @@ export function DrainSettingsSection({
                 }
                 className="w-full h-2 bg-border rounded-lg appearance-none cursor-pointer accent-primary"
               />
-              <p className="text-xs text-text-muted/60 mt-4 leading-relaxed">
+              <p className="text-xs text-text-muted mt-4 leading-relaxed">
                 The similarity threshold determines how 'close' two log lines must be to share a
                 template. Lower values 0.1–0.4 are better for high-variance logs.
               </p>
@@ -393,7 +393,7 @@ export function DrainSettingsSection({
                     onBlur={() => onSave(settings)}
                     placeholder="e.g. ^\[(?P<timestamp>[^\]]+)\]"
                   />
-                  <p className="text-xs text-text-muted/50 px-1">
+                  <p className="text-xs text-text-muted px-1">
                     Use a custom regex pattern to extract the timestamp string (requires a{" "}
                     <code>?P&lt;timestamp&gt;</code> capture group).
                   </p>
@@ -411,7 +411,7 @@ export function DrainSettingsSection({
                     onBlur={() => onSave(settings)}
                     placeholder="e.g. %d/%b/%Y:%H:%M:%S"
                   />
-                  <p className="text-xs text-text-muted/50 px-1">
+                  <p className="text-xs text-text-muted px-1">
                     Optionally provide a custom <code>strptime</code> format string to parse the
                     extracted timestamp.
                   </p>

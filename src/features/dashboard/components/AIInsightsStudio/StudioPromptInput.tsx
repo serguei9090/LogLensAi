@@ -344,7 +344,7 @@ export function StudioPromptInput({
             onKeyDown={handleKeyDown}
             placeholder="Type @ to attach catalogs or workspaces, / for visual skills, or ask telemetry questions..."
             disabled={isLoading}
-            className="min-h-[58px] max-h-48 border-0 bg-transparent resize-none text-sm text-text-primary placeholder:text-text-muted/60 focus-visible:ring-0 px-2 py-1 leading-relaxed font-sans"
+            className="min-h-[58px] max-h-48 border-0 bg-transparent resize-none text-sm text-text-primary placeholder:text-text-muted focus-visible:ring-0 px-2 py-1 leading-relaxed font-sans"
           />
 
           <div className="flex items-center justify-between px-1.5 pt-1.5 pb-0 border-t border-border-subtle/30">
@@ -371,7 +371,7 @@ export function StudioPromptInput({
                 {isReasoningEnabled ? (
                   <Lightbulb className="size-3.5 text-amber-400" />
                 ) : (
-                  <LightbulbOff className="size-3.5 text-text-muted/60" />
+                  <LightbulbOff className="size-3.5 text-text-muted" />
                 )}
                 <span>{isReasoningEnabled ? "Reasoning" : "Direct"}</span>
               </Button>

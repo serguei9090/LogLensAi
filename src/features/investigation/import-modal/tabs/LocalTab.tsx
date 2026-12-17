@@ -33,7 +33,7 @@ export function LocalTab({
                 <span className="text-xs font-bold text-text-primary truncate">
                   {localPath.split(/[/\\]/).pop() || localPath}
                 </span>
-                <span className="text-xs text-text-muted/60 truncate font-mono">{localPath}</span>
+                <span className="text-xs text-text-muted truncate font-mono">{localPath}</span>
               </div>
             </div>
             <Button
@@ -65,13 +65,13 @@ export function LocalTab({
             {isDragOver ? (
               <FileText className="h-8 w-8 text-primary scale-110 -translate-y-1 transition-transform duration-200 ease-out" />
             ) : (
-              <Upload className="h-8 w-8 text-text-muted/40 animate-pulse motion-reduce:animate-none" />
+              <Upload className="h-8 w-8 text-text-muted animate-pulse motion-reduce:animate-none" />
             )}
             <div className="text-center">
               <p className="text-xs font-semibold text-text-primary">
                 {isDragOver ? "Drop your file here!" : "Drag & Drop log file here"}
               </p>
-              <p className="text-xs text-text-muted/60 mt-1">
+              <p className="text-xs text-text-muted mt-1">
                 {isDragOver ? "Release to select" : "or click to browse local files"}
               </p>
             </div>

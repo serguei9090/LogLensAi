@@ -68,7 +68,7 @@ export function TimeControls({
         disabled={!hasEndDate}
       />
 
-      <p className="text-xs text-text-muted/50 italic text-center leading-tight mt-auto">
+      <p className="text-xs text-text-muted italic text-center leading-tight mt-auto">
         {hasEndDate ? "Precise end point" : "Streaming (Now)"}
       </p>
 

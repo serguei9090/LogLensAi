@@ -47,14 +47,14 @@ export function CheckpointsTab({
                 <span className="text-xs font-mono text-text-muted">
                   by <span className="text-text-primary font-medium">{cp.author}</span>
                 </span>
-                <span className="text-xs font-mono text-text-muted/60">
+                <span className="text-xs font-mono text-text-muted">
                   {new Date(cp.timestamp).toLocaleString()}
                 </span>
               </div>
               <p className="text-xs text-text-muted">
                 {cp.description || "No description provided"}
               </p>
-              <div className="text-xs font-mono text-text-muted/80">
+              <div className="text-xs font-mono text-text-muted">
                 {Object.keys(cp.questions || {}).length} rules defined (
                 {Object.keys(cp.questions || {}).join(", ")})
               </div>

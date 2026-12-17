@@ -80,7 +80,7 @@ export function ModelSelector({
       ) : (
         <div className="space-y-1">
           <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-text-muted/50 pointer-events-none" />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-text-muted pointer-events-none" />
             <SettingInput
               id="ai_model_selector"
               value={value}
@@ -99,7 +99,7 @@ export function ModelSelector({
             </p>
           )}
           {provider === "openrouter" && (
-            <p className="text-xs text-text-muted/60 px-1">
+            <p className="text-xs text-text-muted px-1">
               Select any free or frontier model below, or click 'Refresh List' to fetch full
               catalogue.
             </p>
