@@ -167,13 +167,13 @@ var tableStatements = []string{
     );`,
 }
 
-// indexStatements are the "Performance Indexes" from db.py:338-343.
+// indexStatements are the remaining non-logs performance indexes.
+// Secondary ART indexes on `logs` are intentionally omitted: `logs` relies on
+// DuckDB columnar scans, row-group min-max zone maps, and `PRIMARY KEY (id)`.
+// Do not add secondary ART indexes on `logs` while on go-duckdb v1.8.5, as
+// `UPDATE logs ... FROM` triggers DuckDB's duplicate PK constraint error when
+// any secondary ART index is present.
 var indexStatements = []string{
-	`CREATE INDEX IF NOT EXISTS idx_logs_workspace_id ON logs (workspace_id);`,
-	`CREATE INDEX IF NOT EXISTS idx_logs_source_id ON logs (source_id);`,
-	`CREATE INDEX IF NOT EXISTS idx_logs_timestamp ON logs (timestamp);`,
-	`CREATE INDEX IF NOT EXISTS idx_logs_cluster_id ON logs (cluster_id);`,
-	`CREATE INDEX IF NOT EXISTS idx_logs_processed ON logs (processed);`,
 	`CREATE INDEX IF NOT EXISTS idx_ai_messages_session_id ON ai_messages (session_id);`,
 }
 

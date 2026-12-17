@@ -20,6 +20,7 @@ func runMigrations(conn *sql.DB) error {
 		{"fusion_time_shift", migrateFusionTimeShift},
 		{"log_columns", migrateLogColumns},
 		{"log_facets", migrateLogFacets},
+		{"drop_logs_secondary_indexes", migrateDropLogsSecondaryIndexes},
 		{"ingestion_columns", migrateIngestionColumns},
 		{"ingestion_jobs", migrateIngestionJobs},
 		{"fast_path_schema", migrateFastPathSchema},
@@ -204,6 +205,26 @@ func migrateFastPathSchema(conn *sql.DB) error {
 	return nil
 }
 
+// migrateDropLogsSecondaryIndexes idempotently drops legacy secondary ART
+// indexes on `logs` from existing databases so upgraded workspaces rely on
+// DuckDB columnar scans, zone maps, and `PRIMARY KEY (id)` and avoid the
+// go-duckdb v1.8.5 `UPDATE ... FROM` duplicate PK constraint error.
+func migrateDropLogsSecondaryIndexes(conn *sql.DB) error {
+	legacyLogsIndexes := []string{
+		"idx_logs_workspace_id",
+		"idx_logs_source_id",
+		"idx_logs_timestamp",
+		"idx_logs_cluster_id",
+		"idx_logs_processed",
+	}
+	for _, idx := range legacyLogsIndexes {
+		if _, err := conn.Exec(`DROP INDEX IF EXISTS ` + idx); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // migrateIngestionColumns ports db.py:_migrate_ingestion_columns
 // (db.py:500-520).
 func migrateIngestionColumns(conn *sql.DB) error {
@@ -213,21 +234,12 @@ func migrateIngestionColumns(conn *sql.DB) error {
 	}
 	if !ok {
 		log.Println("[DB] Migration: Adding 'processed' column to 'logs' table...")
-		// STAB-004: drop dependent indexes first to avoid DependencyException.
-		for _, idx := range []string{
-			"idx_logs_workspace_id", "idx_logs_source_id", "idx_logs_timestamp", "idx_logs_cluster_id",
-		} {
-			if _, err := conn.Exec(`DROP INDEX IF EXISTS ` + idx); err != nil {
-				log.Printf("[DB] Migration Error (logs.processed): %v", err)
-			}
-		}
 		if _, err := conn.Exec(`ALTER TABLE logs ADD COLUMN processed BOOLEAN DEFAULT FALSE`); err != nil {
 			log.Printf("[DB] Migration Error (logs.processed): %v", err)
 		}
 	}
 
-	_, err = conn.Exec(`CREATE INDEX IF NOT EXISTS idx_logs_processed ON logs (processed)`)
-	return err
+	return nil
 }
 
 // migrateIngestionJobs ports db.py:_migrate_ingestion_jobs (db.py:522-564).
@@ -265,16 +277,12 @@ func migrateIngestionJobs(conn *sql.DB) error {
 }
 
 // migrateIndexes ports db.py:_migrate_indexes (db.py:566-581): ensures every
-// performance index exists on legacy databases, including two
+// non-logs performance index exists on legacy databases, including two
 // (idx_folders_workspace_id, idx_log_sources_workspace_id) that aren't part
-// of the initial setupSchema index list.
+// of the initial setupSchema index list. Secondary ART indexes on `logs` are
+// intentionally omitted (see migrateDropLogsSecondaryIndexes).
 func migrateIndexes(conn *sql.DB) error {
 	stmts := []string{
-		`CREATE INDEX IF NOT EXISTS idx_logs_workspace_id ON logs (workspace_id);`,
-		`CREATE INDEX IF NOT EXISTS idx_logs_source_id ON logs (source_id);`,
-		`CREATE INDEX IF NOT EXISTS idx_logs_timestamp ON logs (timestamp);`,
-		`CREATE INDEX IF NOT EXISTS idx_logs_cluster_id ON logs (cluster_id);`,
-		`CREATE INDEX IF NOT EXISTS idx_logs_processed ON logs (processed);`,
 		`CREATE INDEX IF NOT EXISTS idx_ai_messages_session_id ON ai_messages (session_id);`,
 		`CREATE INDEX IF NOT EXISTS idx_folders_workspace_id ON folders (workspace_id);`,
 		`CREATE INDEX IF NOT EXISTS idx_log_sources_workspace_id ON log_sources (workspace_id);`,
