@@ -3,7 +3,6 @@ package db
 import (
 	"database/sql"
 	"fmt"
-	"log"
 	"strings"
 )
 
@@ -99,21 +98,6 @@ type ClusterIncrement struct {
 	Count       int
 }
 
-// logsIndexes mirrors the `logs`-table entries of schema.go's
-// indexStatements (idx_logs_workspace_id/source_id/timestamp/cluster_id/
-// processed) — everything ApplyClusteringBatch needs to drop and recreate
-// around a batch update. Kept as literal CREATE INDEX text here (not
-// imported from schema.go) since this file was added specifically to avoid
-// touching schema.go; if schema.go's `logs` indexes ever change, this list
-// needs to be updated to match.
-var logsIndexes = []struct{ name, createStmt string }{
-	{"idx_logs_workspace_id", `CREATE INDEX IF NOT EXISTS idx_logs_workspace_id ON logs (workspace_id)`},
-	{"idx_logs_source_id", `CREATE INDEX IF NOT EXISTS idx_logs_source_id ON logs (source_id)`},
-	{"idx_logs_timestamp", `CREATE INDEX IF NOT EXISTS idx_logs_timestamp ON logs (timestamp)`},
-	{"idx_logs_cluster_id", `CREATE INDEX IF NOT EXISTS idx_logs_cluster_id ON logs (cluster_id)`},
-	{"idx_logs_processed", `CREATE INDEX IF NOT EXISTS idx_logs_processed ON logs (processed)`},
-}
-
 // ApplyClusteringBatch atomically applies one clustering-worker cycle's
 // results: a batch of LogUpdates (via a temp-table + vectorized JOIN
 // UPDATE, mirroring ClusteringWorker._apply_batch_updates's "Performance
@@ -121,66 +105,17 @@ var logsIndexes = []struct{ name, createStmt string }{
 // the derived hourly_cluster_counts increments and cluster count/template
 // upserts (clustering.py:776-807).
 //
-// # A real DuckDB engine limitation, and this function's workaround
-//
-// `UPDATE ... FROM <join>` against a table that has ANY secondary index is
-// internally rewritten by DuckDB as a full DELETE-of-old-row +
-// INSERT-of-new-row per matched row (see DuckDB's own docs on index
-// limitations: "UPDATE statements on indexed columns ... are transformed
-// into a DELETE of the original row followed by an INSERT of the updated
-// row"). In the DuckDB version bundled with this repo's go-duckdb
-// (v1.8.5), that rewrite has a bug specific to the JOIN/FROM form: it
-// spuriously raises "Constraint Error: Duplicate key ... violates primary
-// key constraint" for the row's OWN existing primary key value, even when
-// the update touches none of the indexed columns directly and the target
-// table's PK is untouched. This was confirmed empirically against this
-// package's exact `logs` schema (5 secondary indexes + a
-// nextval()-defaulted INTEGER PRIMARY KEY): a literal single-column,
-// single-row `UPDATE logs SET level = 'x' WHERE id = 1` succeeds fine, but
-// the identical row via `UPDATE logs SET ... FROM updates_temp WHERE
-// logs.id = updates_temp.lid` fails — and only stops failing once EVERY
-// secondary index on `logs` is dropped first (dropping fewer, e.g. just the
-// two columns actually being written, still fails; the JOIN form appears
-// to touch/rebuild all of a row's indexes, not just the changed columns').
-//
-// The workaround: drop every secondary index on `logs`, in autocommit mode
-// (DuckDB's per-connection transactional-DDL visibility didn't fold into
-// the same transaction as the update reliably during testing — the drop
-// has to actually commit before the batched UPDATE runs, so it cannot be
-// done as the opening statements of the same tx), run the batch update +
-// aggregation in one transaction, commit, then recreate the indexes
-// (autocommit) — all always attempted via a deferred cleanup, so a failure
-// mid-batch still leaves the indexes restored rather than permanently
-// missing. Recreating a DuckDB index means a full rebuild, so this trades
-// some per-batch overhead (proportional to `logs` table size) for
-// correctness; if that overhead becomes material at real data volumes, the
-// better long-term fix is tracking this as a DuckDB/go-duckdb upstream
-// issue and revisiting once a fixed version is available, rather than
-// living with the drop/recreate cost indefinitely.
-//
-// Concurrency note: because this temporarily drops table-wide indexes,
-// ApplyClusteringBatch assumes it is never called concurrently with itself
-// against the same *DB — true for this migration's Worker (its run loop
-// calls processBatch, and therefore this, strictly sequentially) but worth
-// flagging if a future caller parallelizes across workspaces sharing one
-// DB handle.
+// Note on DuckDB secondary indexes: in go-duckdb v1.8.5, `UPDATE ... FROM`
+// against a table with any secondary ART index triggers a spurious duplicate
+// primary key constraint error. Because `logs` intentionally has no secondary
+// ART indexes (relying on DuckDB columnar scans, zone maps, and
+// `PRIMARY KEY (id)`), ApplyClusteringBatch executes directly in a single
+// transaction with zero index DDL overhead. Do not re-add secondary ART
+// indexes on `logs` while on go-duckdb v1.8.5.
 func (d *DB) ApplyClusteringBatch(updates []LogUpdate, increments []ClusterIncrement) error {
 	if len(updates) == 0 && len(increments) == 0 {
 		return nil
 	}
-
-	for _, idx := range logsIndexes {
-		if _, err := d.Conn.Exec(`DROP INDEX IF EXISTS ` + idx.name); err != nil {
-			return fmt.Errorf("clustering: dropping %s before batch update: %w", idx.name, err)
-		}
-	}
-	defer func() {
-		for _, idx := range logsIndexes {
-			if _, err := d.Conn.Exec(idx.createStmt); err != nil {
-				log.Printf("[DB] clustering: failed to recreate %s after batch update: %v", idx.name, err)
-			}
-		}
-	}()
 
 	tx, err := d.Conn.Begin()
 	if err != nil {
@@ -203,9 +138,7 @@ func (d *DB) ApplyClusteringBatch(updates []LogUpdate, increments []ClusterIncre
 // applyLogUpdatesTx applies a batch of LogUpdates plus the derived
 // hourly_cluster_counts increments via a DuckDB temporary table +
 // vectorized JOIN update. Must run inside the same transaction as the rest
-// of ApplyClusteringBatch's work — see that function's doc comment for why
-// callers can't invoke this directly without also handling the index
-// drop/recreate dance around it.
+// of ApplyClusteringBatch's work.
 func applyLogUpdatesTx(tx *sql.Tx, updates []LogUpdate) error {
 	if len(updates) == 0 {
 		return nil
