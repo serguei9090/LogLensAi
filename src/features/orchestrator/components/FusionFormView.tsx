@@ -122,6 +122,7 @@ export function FusionFormView({
                     {config.enabled && (
                       <button
                         type="button"
+                        aria-label={`Configure parser for ${label}`}
                         onClick={() => onOpenParser(config.source_id)}
                         className={cn(
                           "p-1.5 rounded transition-all border",

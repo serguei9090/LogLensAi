@@ -25,24 +25,70 @@ function DialogOverlay({ className, ...props }: Readonly<DialogPrimitive.Backdro
   );
 }
 
+function DialogClose({ ...props }: Readonly<DialogPrimitive.Close.Props>) {
+  return <DialogPrimitive.Close data-slot="dialog-close" {...props} />;
+}
+
 function DialogContent({
   className,
+  overlayClassName,
   children,
   showCloseButton = true,
   ...props
 }: Readonly<
   DialogPrimitive.Popup.Props & {
+    overlayClassName?: string;
     showCloseButton?: boolean;
   }
 >) {
   return (
     <DialogPortal>
-      <DialogOverlay />
+      <DialogOverlay className={overlayClassName} />
       <DialogPrimitive.Popup
         data-slot="dialog-content"
+        aria-modal="true"
         className={cn(
           "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-2xl bg-bg-surface/95 backdrop-blur-2xl p-6 text-sm text-popover-foreground border border-border-subtle shadow-2xl shadow-black/90 duration-100 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           !(typeof className === "string" && className.includes("max-w-")) && "sm:max-w-sm",
+          className,
+        )}
+        {...props}
+      >
+        {children}
+        {showCloseButton && (
+          <DialogPrimitive.Close
+            data-slot="dialog-close"
+            render={<Button variant="ghost" className="absolute top-2 right-2" size="icon-sm" />}
+          >
+            <XIcon />
+            <span className="sr-only">Close</span>
+          </DialogPrimitive.Close>
+        )}
+      </DialogPrimitive.Popup>
+    </DialogPortal>
+  );
+}
+
+function DialogDrawerContent({
+  className,
+  overlayClassName,
+  children,
+  showCloseButton = false,
+  ...props
+}: Readonly<
+  DialogPrimitive.Popup.Props & {
+    overlayClassName?: string;
+    showCloseButton?: boolean;
+  }
+>) {
+  return (
+    <DialogPortal>
+      <DialogOverlay className={cn("bg-black/40 backdrop-blur-sm", overlayClassName)} />
+      <DialogPrimitive.Popup
+        data-slot="dialog-drawer-content"
+        aria-modal="true"
+        className={cn(
+          "fixed inset-y-0 right-0 z-50 flex w-96 max-w-full flex-col bg-bg-surface-bright border-l border-border shadow-2xl outline-none duration-300 ease-out data-open:animate-in data-open:slide-in-from-right data-closed:animate-out data-closed:slide-out-to-right",
           className,
         )}
         {...props}
@@ -120,8 +166,10 @@ function DialogDescription({ className, ...props }: Readonly<DialogPrimitive.Des
 
 export {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
+  DialogDrawerContent,
   DialogFooter,
   DialogHeader,
   DialogOverlay,

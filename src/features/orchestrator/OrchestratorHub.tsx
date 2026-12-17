@@ -1,10 +1,10 @@
 // Assume Role: Frontend Engineer (@frontend)
 
+import { Dialog, DialogDrawerContent } from "@/components/ui/dialog";
 import { callSidecar } from "@/lib/hooks/useSidecarBridge";
 import { useClusteringStore } from "@/store/clusteringStore";
 import { useInvestigationStore } from "@/store/investigationStore";
 import { Suspense, lazy, useEffect, useState } from "react";
-import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { AiContextView } from "./components/AiContextView";
 import { FusionFormView } from "./components/FusionFormView";
@@ -167,20 +167,18 @@ export function OrchestratorHub({
     }
   };
 
-  if (!isOpen) {
-    return null;
-  }
-
-  return createPortal(
-    <>
-      <div
-        className="fixed inset-0 z-[150] bg-black/40 backdrop-blur-sm animate-in fade-in duration-300"
-        onPointerDown={onClose}
-      />
-
-      <div
-        className="fixed top-0 right-0 bottom-0 z-[160] w-[380px] flex flex-col bg-bg-tooltip border-l border-border-subtle shadow-2xl animate-in slide-in-from-right duration-300 ease-out"
-        onPointerDown={(e) => e.stopPropagation()}
+  return (
+    <Dialog
+      open={isOpen}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) {
+          onClose();
+        }
+      }}
+    >
+      <DialogDrawerContent
+        overlayClassName="z-[150] bg-black/40 backdrop-blur-sm"
+        className="z-[160] w-[380px] bg-bg-tooltip border-l border-border-subtle shadow-2xl"
       >
         <OrchestratorHeader view={view} onClose={onClose} />
 
@@ -252,44 +250,43 @@ export function OrchestratorHub({
           isSaving={isSaving}
           canDeployFusion={configs.filter((c) => c.enabled).length >= 2}
         />
-      </div>
 
-      {activeParserSource && (
-        <Suspense fallback={null}>
-          <CustomParserModal
-            workspaceId={workspaceId}
-            sourceId={activeParserSource}
-            isOpen={!!activeParserSource}
-            onClose={() => setActiveParserSource(null)}
-            initialConfig={
-              configs.find((c) => c.source_id === activeParserSource)?.parser_config ?? ""
-            }
-            onSaved={(config) => handleParserSaved(activeParserSource, config)}
-          />
-        </Suspense>
-      )}
+        {activeParserSource && (
+          <Suspense fallback={null}>
+            <CustomParserModal
+              workspaceId={workspaceId}
+              sourceId={activeParserSource}
+              isOpen={!!activeParserSource}
+              onClose={() => setActiveParserSource(null)}
+              initialConfig={
+                configs.find((c) => c.source_id === activeParserSource)?.parser_config ?? ""
+              }
+              onSaved={(config) => handleParserSaved(activeParserSource, config)}
+            />
+          </Suspense>
+        )}
 
-      {activeTimeShiftSource && (
-        <Suspense fallback={null}>
-          <TimeShiftModal
-            isOpen={true}
-            onClose={() => setActiveTimeShiftSource(null)}
-            sourceLabel={
-              availableSources.find((s) => s.path === activeTimeShiftSource)?.name ??
-              activeTimeShiftSource.split("/").pop() ??
-              "Log Source"
-            }
-            initialShiftSeconds={temporalOffsets[activeTimeShiftSource] ?? 0}
-            onSaved={(secs) => {
-              setTemporalOffsets((prev) => ({
-                ...prev,
-                [activeTimeShiftSource]: secs,
-              }));
-            }}
-          />
-        </Suspense>
-      )}
-    </>,
-    document.body,
+        {activeTimeShiftSource && (
+          <Suspense fallback={null}>
+            <TimeShiftModal
+              isOpen={true}
+              onClose={() => setActiveTimeShiftSource(null)}
+              sourceLabel={
+                availableSources.find((s) => s.path === activeTimeShiftSource)?.name ??
+                activeTimeShiftSource.split("/").pop() ??
+                "Log Source"
+              }
+              initialShiftSeconds={temporalOffsets[activeTimeShiftSource] ?? 0}
+              onSaved={(secs) => {
+                setTemporalOffsets((prev) => ({
+                  ...prev,
+                  [activeTimeShiftSource]: secs,
+                }));
+              }}
+            />
+          </Suspense>
+        )}
+      </DialogDrawerContent>
+    </Dialog>
   );
 }
