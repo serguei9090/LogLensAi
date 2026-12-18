@@ -205,3 +205,47 @@ func TestParseFacetRules(t *testing.T) {
 		t.Errorf("parseFacetRules(valid) = %+v, want one rule named user_id", rules)
 	}
 }
+
+// TestFileTailer_CachesExtractorUntilTTLExpiry verifies FileTailer reuses the
+// same compiled *metadata.Extractor across lines within the cache TTLs and
+// rebuilds it when either the rules TTL (10s) or parser config TTL (30s)
+// expires.
+func TestFileTailer_CachesExtractorUntilTTLExpiry(t *testing.T) {
+	d := openTestDB(t)
+	mgr := NewSharedSourceManager(newTestLogStore(t))
+	tailer := NewFileTailer("nonexistent.log", "ws1", d, mgr, "cache-src")
+
+	ext1 := tailer.getExtractor()
+	ext2 := tailer.getExtractor()
+	if ext1 == nil {
+		t.Fatalf("expected non-nil extractor")
+	}
+	if ext1 != ext2 {
+		t.Fatalf("expected cached extractor to be reused within TTL, got different instances")
+	}
+
+	// Expire rules TTL only -> extractor must be rebuilt.
+	tailer.extractorMu.Lock()
+	tailer.rulesExpiry = time.Now().Add(-time.Second)
+	tailer.extractorMu.Unlock()
+
+	ext3 := tailer.getExtractor()
+	if ext3 == ext1 {
+		t.Fatalf("expected extractor to be rebuilt when rules TTL expired")
+	}
+
+	// Subsequent call within TTL reuses ext3.
+	if ext4 := tailer.getExtractor(); ext4 != ext3 {
+		t.Fatalf("expected rebuilt extractor to be cached within TTL")
+	}
+
+	// Expire parser config TTL only -> extractor must be rebuilt.
+	tailer.extractorMu.Lock()
+	tailer.cfgExpiry = time.Now().Add(-time.Second)
+	tailer.extractorMu.Unlock()
+
+	ext5 := tailer.getExtractor()
+	if ext5 == ext3 {
+		t.Fatalf("expected extractor to be rebuilt when parser config TTL expired")
+	}
+}

@@ -128,15 +128,16 @@ func indexOfName(names []string, name string) int {
 	return -1
 }
 
-// timestampFromMatch ports _get_timestamp_from_match
-// (metadata_extractor.py:103-131). loc is the FindStringSubmatchIndex
-// result for m against src; formatOverride, if non-empty, forces a single
-// format instead of trying builtinFormats in order.
-func timestampFromMatch(src string, names []string, loc []int, tzOffsetHours float64, formatOverride string) (string, bool) {
+// timestampFromMatchIdx ports _get_timestamp_from_match
+// (metadata_extractor.py:103-131) using precomputed subexpression metadata.
+// loc is the FindStringSubmatchIndex result for the match against src;
+// formatOverride, if non-empty, forces a single format instead of trying
+// builtinFormats in order.
+func timestampFromMatchIdx(src string, tsIdx int, hasSubexp bool, loc []int, tzOffsetHours float64, formatOverride string) (string, bool) {
 	var extracted string
-	if idx := indexOfName(names, "timestamp"); idx != -1 && loc[2*idx] != -1 {
-		extracted = src[loc[2*idx]:loc[2*idx+1]]
-	} else if len(names) > 1 && loc[2] != -1 {
+	if tsIdx != -1 && loc[2*tsIdx] != -1 {
+		extracted = src[loc[2*tsIdx]:loc[2*tsIdx+1]]
+	} else if hasSubexp && loc[2] != -1 {
 		extracted = src[loc[2]:loc[3]]
 	} else {
 		extracted = src[loc[0]:loc[1]]
@@ -238,74 +239,6 @@ func (c *ParserConfig) autoDetectEnabled() bool {
 	return *c.TimestampAutoDetect
 }
 
-// extractTimestampAndMessage ports _extract_timestamp_and_message
-// (metadata_extractor.py:181-212).
-func extractTimestampAndMessage(rawLine string, cfg *ParserConfig, tzOffsetHours float64, currentLevel string) (timestamp, level, message string) {
-	level = currentLevel
-	message = rawLine
-
-	if cfg != nil && cfg.TimestampRegex != "" {
-		if re, err := regexp.Compile(cfg.TimestampRegex); err == nil {
-			if loc := re.FindStringSubmatchIndex(rawLine); loc != nil {
-				if ts, ok := timestampFromMatch(rawLine, re.SubexpNames(), loc, tzOffsetHours, cfg.TimestampFormat); ok {
-					timestamp = ts
-				}
-			}
-		}
-	}
-
-	if timestamp == "" && cfg != nil && cfg.Regex != "" {
-		if re, err := regexp.Compile(cfg.Regex); err == nil {
-			if loc := re.FindStringSubmatchIndex(rawLine); loc != nil {
-				names := re.SubexpNames()
-
-				if ts, ok := timestampFromMatch(rawLine, names, loc, tzOffsetHours, ""); ok {
-					timestamp = ts
-				}
-				if idx := indexOfName(names, "level"); idx != -1 && loc[2*idx] != -1 {
-					level = strings.ToUpper(rawLine[loc[2*idx]:loc[2*idx+1]])
-				}
-				if idx := indexOfName(names, "message"); idx != -1 && loc[2*idx] != -1 {
-					message = rawLine[loc[2*idx]:loc[2*idx+1]]
-				}
-			}
-		}
-	}
-
-	if timestamp == "" && cfg.autoDetectEnabled() {
-		if ts, ok := autoDetectTimestamp(rawLine, tzOffsetHours); ok {
-			timestamp = ts
-		}
-	}
-
-	return timestamp, level, message
-}
-
-// extractBaseMetadata ports _extract_base_metadata (metadata_extractor.py:215-236).
-// Only the first line of a multiline block is parsed for timestamp/level;
-// the remainder is reattached to Message.
-func extractBaseMetadata(rawLine string, cfg *ParserConfig, tzOffsetHours float64) (timestamp, level, message string, clfFacets map[string]string) {
-	firstLine := rawLine
-	rest := ""
-	hasRest := false
-	if idx := strings.IndexByte(rawLine, '\n'); idx != -1 {
-		firstLine = rawLine[:idx]
-		rest = rawLine[idx+1:]
-		hasRest = true
-	}
-
-	level, clfFacets = extractCLFAndLevel(firstLine)
-	timestamp, level, message = extractTimestampAndMessage(firstLine, cfg, tzOffsetHours, level)
-
-	if timestamp == "" {
-		timestamp = time.Now().Format("2006-01-02 15:04:05")
-	}
-	if hasRest {
-		message = message + "\n" + rest
-	}
-	return timestamp, level, message, clfFacets
-}
-
 // Rule is a user-defined facet-extraction rule: a regex whose named group
 // (matching Name) or positional Group captures a facet value.
 type Rule struct {
@@ -318,51 +251,217 @@ type Rule struct {
 	Enabled *bool
 }
 
-// applyCustomExtractions ports _apply_custom_extractions (metadata_extractor.py:239-247).
-func applyCustomExtractions(rawLine string, rules []Rule, facets map[string]string) {
-	for _, rule := range rules {
-		if rule.Enabled != nil && !*rule.Enabled {
-			continue
+type compiledRule struct {
+	name     string
+	re       *regexp.Regexp
+	namedIdx int
+	group    int
+}
+
+// Extractor holds precompiled parser and custom facet regular expressions so
+// metadata extraction can be reused across many log lines without recompiling
+// patterns per line. An Extractor is strictly immutable after construction and
+// safe for concurrent use by multiple goroutines without locks.
+type Extractor struct {
+	tsRe          *regexp.Regexp
+	tsGroupIdx    int
+	tsHasSubexp   bool
+	tsFormat      string
+	lineRe        *regexp.Regexp
+	lineTSIdx     int
+	lineHasSubexp bool
+	lineLevelIdx  int
+	lineMsgIdx    int
+	autoDetect    bool
+	tzOffsetHours float64
+	rules         []compiledRule
+}
+
+// NewExtractor compiles parserConfig and enabled customRules once into an
+// immutable, reusable Extractor. Invalid custom rule regexes are logged once
+// and skipped; invalid parser regexes are silently ignored so extraction falls
+// through to auto-detection, matching ExtractLogMetadata's error handling.
+func NewExtractor(customRules []Rule, parserConfig *ParserConfig, tzOffsetHours float64) *Extractor {
+	e := &Extractor{
+		tsGroupIdx:    -1,
+		lineTSIdx:     -1,
+		lineLevelIdx:  -1,
+		lineMsgIdx:    -1,
+		autoDetect:    parserConfig.autoDetectEnabled(),
+		tzOffsetHours: tzOffsetHours,
+	}
+
+	if parserConfig != nil {
+		e.tsFormat = parserConfig.TimestampFormat
+		if parserConfig.TimestampRegex != "" {
+			if re, err := regexp.Compile(parserConfig.TimestampRegex); err == nil {
+				names := re.SubexpNames()
+				e.tsRe = re
+				e.tsGroupIdx = indexOfName(names, "timestamp")
+				e.tsHasSubexp = len(names) > 1
+			}
 		}
-		applySingleCustomRule(rawLine, rule, facets)
+		if parserConfig.Regex != "" {
+			if re, err := regexp.Compile(parserConfig.Regex); err == nil {
+				names := re.SubexpNames()
+				e.lineRe = re
+				e.lineTSIdx = indexOfName(names, "timestamp")
+				e.lineHasSubexp = len(names) > 1
+				e.lineLevelIdx = indexOfName(names, "level")
+				e.lineMsgIdx = indexOfName(names, "message")
+			}
+		}
+	}
+
+	if len(customRules) > 0 {
+		compiled := make([]compiledRule, 0, len(customRules))
+		for _, rule := range customRules {
+			if rule.Enabled != nil && !*rule.Enabled {
+				continue
+			}
+			if rule.Regex == "" || rule.Name == "" {
+				continue
+			}
+			re, err := regexp.Compile(rule.Regex)
+			if err != nil {
+				log.Printf("metadata: custom extraction rule %q failed to compile: %v", rule.Name, err)
+				continue
+			}
+			group := rule.Group
+			if group == 0 {
+				group = 1
+			}
+			compiled = append(compiled, compiledRule{
+				name:     rule.Name,
+				re:       re,
+				namedIdx: indexOfName(re.SubexpNames(), rule.Name),
+				group:    group,
+			})
+		}
+		e.rules = compiled
+	}
+
+	return e
+}
+
+var defaultExtractor = NewExtractor(nil, nil, 0)
+
+// extractTimestampAndMessage ports _extract_timestamp_and_message
+// (metadata_extractor.py:181-212) using precompiled patterns.
+func (e *Extractor) extractTimestampAndMessage(rawLine string, currentLevel string) (timestamp, level, message string) {
+	level = currentLevel
+	message = rawLine
+
+	if e.tsRe != nil {
+		if loc := e.tsRe.FindStringSubmatchIndex(rawLine); loc != nil {
+			if ts, ok := timestampFromMatchIdx(rawLine, e.tsGroupIdx, e.tsHasSubexp, loc, e.tzOffsetHours, e.tsFormat); ok {
+				timestamp = ts
+			}
+		}
+	}
+
+	if timestamp == "" && e.lineRe != nil {
+		if loc := e.lineRe.FindStringSubmatchIndex(rawLine); loc != nil {
+			if ts, ok := timestampFromMatchIdx(rawLine, e.lineTSIdx, e.lineHasSubexp, loc, e.tzOffsetHours, ""); ok {
+				timestamp = ts
+			}
+			if e.lineLevelIdx != -1 && loc[2*e.lineLevelIdx] != -1 {
+				level = strings.ToUpper(rawLine[loc[2*e.lineLevelIdx]:loc[2*e.lineLevelIdx+1]])
+			}
+			if e.lineMsgIdx != -1 && loc[2*e.lineMsgIdx] != -1 {
+				message = rawLine[loc[2*e.lineMsgIdx]:loc[2*e.lineMsgIdx+1]]
+			}
+		}
+	}
+
+	if timestamp == "" && e.autoDetect {
+		if ts, ok := autoDetectTimestamp(rawLine, e.tzOffsetHours); ok {
+			timestamp = ts
+		}
+	}
+
+	return timestamp, level, message
+}
+
+// extractBaseMetadata ports _extract_base_metadata (metadata_extractor.py:215-236).
+// Only the first line of a multiline block is parsed for timestamp/level;
+// the remainder is reattached to Message.
+func (e *Extractor) extractBaseMetadata(rawLine string) (timestamp, level, message string, clfFacets map[string]string) {
+	firstLine := rawLine
+	rest := ""
+	hasRest := false
+	if idx := strings.IndexByte(rawLine, '\n'); idx != -1 {
+		firstLine = rawLine[:idx]
+		rest = rawLine[idx+1:]
+		hasRest = true
+	}
+
+	level, clfFacets = extractCLFAndLevel(firstLine)
+	timestamp, level, message = e.extractTimestampAndMessage(firstLine, level)
+
+	if timestamp == "" {
+		timestamp = time.Now().Format("2006-01-02 15:04:05")
+	}
+	if hasRest {
+		message = message + "\n" + rest
+	}
+	return timestamp, level, message, clfFacets
+}
+
+// applyCustomExtractions ports _apply_custom_extractions (metadata_extractor.py:239-247).
+func (e *Extractor) applyCustomExtractions(rawLine string, facets map[string]string) {
+	for _, rule := range e.rules {
+		applyCompiledCustomRule(rawLine, rule, facets)
 	}
 }
 
-// applySingleCustomRule ports _apply_single_custom_rule (metadata_extractor.py:250-267).
-// Any failure (bad regex, panic) is caught and skipped, never propagated —
+// applyCompiledCustomRule ports _apply_single_custom_rule (metadata_extractor.py:250-267)
+// using a precompiled rule. Any panic is caught and skipped, never propagated —
 // a broken custom rule must not break ingestion of the line.
-func applySingleCustomRule(rawLine string, rule Rule, facets map[string]string) {
+func applyCompiledCustomRule(rawLine string, rule compiledRule, facets map[string]string) {
 	defer func() {
 		if r := recover(); r != nil {
-			log.Printf("metadata: custom extraction rule %q panicked: %v", rule.Name, r)
+			log.Printf("metadata: custom extraction rule %q panicked: %v", rule.name, r)
 		}
 	}()
 
-	if rule.Regex == "" || rule.Name == "" {
-		return
-	}
-	re, err := regexp.Compile(rule.Regex)
-	if err != nil {
-		log.Printf("metadata: custom extraction rule %q failed to compile: %v", rule.Name, err)
-		return
-	}
-	m := re.FindStringSubmatch(rawLine)
+	m := rule.re.FindStringSubmatch(rawLine)
 	if m == nil {
 		return
 	}
 
-	names := re.SubexpNames()
-	if idx := indexOfName(names, rule.Name); idx != -1 && idx < len(m) {
-		facets[rule.Name] = m[idx]
+	if rule.namedIdx != -1 && rule.namedIdx < len(m) {
+		facets[rule.name] = m[rule.namedIdx]
 		return
 	}
 
-	group := rule.Group
-	if group == 0 {
-		group = 1
+	if rule.group < len(m) {
+		facets[rule.name] = m[rule.group]
 	}
-	if group < len(m) {
-		facets[rule.Name] = m[group]
+}
+
+// Extract derives structured Metadata from rawLine using the Extractor's
+// precompiled patterns. Auto-extracted CLF facets (http_method, http_status)
+// are always included; custom rules run afterward and may override them.
+func (e *Extractor) Extract(rawLine string) Metadata {
+	if e == nil {
+		e = defaultExtractor
+	}
+	timestamp, level, message, clfFacets := e.extractBaseMetadata(rawLine)
+	ingestTimestamp := time.Now().Format("2006-01-02 15:04:05")
+
+	facets := make(map[string]string, len(clfFacets))
+	for k, v := range clfFacets {
+		facets[k] = v
+	}
+	e.applyCustomExtractions(rawLine, facets)
+
+	return Metadata{
+		Timestamp:       timestamp,
+		IngestTimestamp: ingestTimestamp,
+		Level:           level,
+		Message:         message,
+		Facets:          facets,
 	}
 }
 
@@ -391,20 +490,5 @@ type Metadata struct {
 // Auto-extracted CLF facets (http_method, http_status) are always included;
 // custom rules run afterward and may override them.
 func ExtractLogMetadata(rawLine string, customRules []Rule, parserConfig *ParserConfig, tzOffsetHours float64) Metadata {
-	timestamp, level, message, clfFacets := extractBaseMetadata(rawLine, parserConfig, tzOffsetHours)
-	ingestTimestamp := time.Now().Format("2006-01-02 15:04:05")
-
-	facets := make(map[string]string, len(clfFacets))
-	for k, v := range clfFacets {
-		facets[k] = v
-	}
-	applyCustomExtractions(rawLine, customRules, facets)
-
-	return Metadata{
-		Timestamp:       timestamp,
-		IngestTimestamp: ingestTimestamp,
-		Level:           level,
-		Message:         message,
-		Facets:          facets,
-	}
+	return NewExtractor(customRules, parserConfig, tzOffsetHours).Extract(rawLine)
 }

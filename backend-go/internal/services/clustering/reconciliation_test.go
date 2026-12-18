@@ -103,3 +103,42 @@ func TestReconciliation_ExistingFacetsWinOnCollision(t *testing.T) {
 		t.Fatalf("facets[code] = %q, want the pre-existing value to win (\"PRESERVED\")", got.Facets["code"])
 	}
 }
+
+// TestBatchMetadataExtractor_FallbackForUnknownSource verifies that calling
+// Extract on a batchMetadataExtractor with a (workspace, source) key not
+// present in the prefetched sources slice falls back safely to workspace rules
+// with a nil parser config and preserves existing-facet precedence.
+func TestBatchMetadataExtractor_FallbackForUnknownSource(t *testing.T) {
+	enabled := true
+	resolver := fakeResolver{
+		rules: []metadata.Rule{
+			{Name: "req", Regex: `req=(?P<req>\w+)`, Enabled: &enabled},
+			{Name: "code", Regex: `code=(?P<code>\d+)`, Enabled: &enabled},
+		},
+		cfg: &metadata.ParserConfig{
+			Regex: `^(?P<timestamp>\S+ \S+) \[(?P<level>\w+)\] (?P<message>.*)$`,
+		},
+	}
+
+	adapter := NewMetadataAdapter(resolver).(batchMetadataPrefetcher)
+	batchExt := adapter.forBatch([]string{"ws1"}, []sourceKey{{workspace: "ws1", source: "known-src"}})
+
+	got, err := batchExt.Extract(
+		"ws1",
+		"unknown-src",
+		"2026-08-14 10:00:00 ERROR failed req=abc code=500",
+		map[string]string{"code": "EXISTING"},
+	)
+	if err != nil {
+		t.Fatalf("Extract fallback failed: %v", err)
+	}
+	if got.Level != "ERROR" {
+		t.Fatalf("Level = %q, want ERROR", got.Level)
+	}
+	if got.Facets["req"] != "abc" {
+		t.Fatalf("facets[req] = %q, want abc", got.Facets["req"])
+	}
+	if got.Facets["code"] != "EXISTING" {
+		t.Fatalf("facets[code] = %q, want EXISTING", got.Facets["code"])
+	}
+}
