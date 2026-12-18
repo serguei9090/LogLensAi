@@ -5,7 +5,7 @@ Rust source crate (`app_lib` / `app` binary) for the Tauri v2 desktop shell. Con
 
 ## Interface
 - `[main.rs:main]`: Binary entrypoint that invokes `app_lib::run()`.
-- `[lib.rs:run]`: Public crate entrypoint (`#[cfg_attr(mobile, tauri::mobile_entry_point)] pub fn run()`) that initializes `tauri_plugin_shell`, `tauri_plugin_dialog`, and `tauri_plugin_mcp_bridge`, registers managed `SidecarManager` state, mounts the `bridge::dispatch_sidecar` invoke handler, runs setup, and starts the Tauri event loop.
+- `[lib.rs:run]`: Public crate entrypoint (`#[cfg_attr(mobile, tauri::mobile_entry_point)] pub fn run()`) that initializes `tauri_plugin_shell`, `tauri_plugin_dialog`, and (only under `#[cfg(all(debug_assertions, feature = "mcp-bridge"))]`) `tauri_plugin_mcp_bridge`, registers managed `SidecarManager` state, mounts the `bridge::dispatch_sidecar` and `bridge::get_sidecar_token` invoke handlers, runs setup, and starts the Tauri event loop.
 - `[bridge.rs:dispatch_sidecar]`: Tauri IPC command (`#[tauri::command] pub async fn dispatch_sidecar(app: AppHandle, request: String) -> Result<String, String>`) exposed via `tauri::generate_handler![bridge::dispatch_sidecar]` inside private `mod bridge`; forwards requests to `SidecarManager::send_request`.
 - `[sidecar.rs:SidecarManager]`: Process manager struct (`pub struct SidecarManager` inside private `mod sidecar`) wrapping `child: Arc<Mutex<Option<Child>>>`.
 - `[sidecar.rs:SidecarManager::new]`: Constructor (`pub fn new() -> Self`) initializing `SidecarManager` with `child` set to `None`.
