@@ -131,7 +131,7 @@ export function ModelDropdownMenu({
               return (
                 <div
                   key={provider.id}
-                  className="relative flex items-center justify-between px-2 py-1.5 rounded-lg text-xs text-text-muted/40 cursor-not-allowed select-none group/item"
+                  className="relative flex items-center justify-between px-2 py-1.5 rounded-lg text-xs text-text-muted cursor-not-allowed select-none group/item"
                   title="Configure API key / host in Settings to enable this provider"
                 >
                   <span className="truncate">{provider.name}</span>
@@ -174,7 +174,7 @@ export function ModelDropdownMenu({
                     <span className="text-xs uppercase font-bold text-text-muted tracking-wider">
                       {provider.name} Models
                     </span>
-                    <span className="text-xs text-text-muted/60">{rawModels.length}</span>
+                    <span className="text-xs text-text-muted">{rawModels.length}</span>
                   </div>
 
                   {/* Quick Free Models Chips for OpenRouter */}
@@ -216,13 +216,13 @@ export function ModelDropdownMenu({
                   {/* Search bar displayed if there are more than 7 models */}
                   {rawModels.length > 7 && (
                     <div className="relative px-1 mb-1.5">
-                      <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-3 text-text-muted/60 pointer-events-none" />
+                      <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-3 text-text-muted pointer-events-none" />
                       <input
                         type="text"
                         value={modelSearchQuery}
                         onChange={(e) => setModelSearchQuery(e.target.value)}
                         placeholder="Search models..."
-                        className="w-full h-7 pl-7 pr-6 text-xs rounded-lg bg-bg-app border border-border-subtle/80 text-text-primary placeholder:text-text-muted/40 focus-ring transition-all"
+                        className="w-full h-7 pl-7 pr-6 text-xs rounded-lg bg-bg-app border border-border-subtle/80 text-text-primary placeholder:text-text-muted focus-ring transition-all"
                         onClick={(e) => e.stopPropagation()}
                         onKeyDown={(e) => e.stopPropagation()}
                       />
@@ -263,7 +263,7 @@ export function ModelDropdownMenu({
                         </button>
                       </div>
                     ) : filteredModels.length === 0 ? (
-                      <div className="px-2 py-2 text-center text-xs text-text-muted/60">
+                      <div className="px-2 py-2 text-center text-xs text-text-muted">
                         No models matching search
                       </div>
                     ) : (

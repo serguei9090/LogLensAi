@@ -77,7 +77,7 @@ export function FacetList({
   if (Object.entries(availableFacets).length === 0) {
     return (
       <div className={cn("px-6 py-10 text-center", className)}>
-        <Database className="h-8 w-8 text-text-muted/40 mx-auto mb-3" />
+        <Database className="h-8 w-8 text-text-muted mx-auto mb-3" />
         <p className="text-xs text-text-muted">No metadata facets detected in current view.</p>
       </div>
     );

@@ -86,9 +86,7 @@ export function VisualRulesTab({
                   </span>
                 ))}
                 {q.options.length > 3 && (
-                  <span className="text-xs font-mono text-text-muted/60">
-                    +{q.options.length - 3}
-                  </span>
+                  <span className="text-xs font-mono text-text-muted">+{q.options.length - 3}</span>
                 )}
               </div>
             )}

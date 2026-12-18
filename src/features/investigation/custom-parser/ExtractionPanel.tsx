@@ -131,7 +131,7 @@ export function ExtractionPanel({
                 </div>
               ))
             ) : (
-              <div className="p-8 text-center text-text-muted/40 italic text-xs">
+              <div className="p-8 text-center text-text-muted italic text-xs">
                 Enter regex to see preview
               </div>
             )}

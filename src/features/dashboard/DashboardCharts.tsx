@@ -457,7 +457,7 @@ export function DashboardCharts({
               Severity Over Time
             </h2>
 
-            <span className="text-xs font-mono text-text-muted/50 ml-1 border border-border/30 rounded px-1 py-px">
+            <span className="text-xs font-mono text-text-muted ml-1 border border-border/30 rounded px-1 py-px">
               {bucketInterval}/bar
             </span>
 
@@ -495,7 +495,7 @@ export function DashboardCharts({
           </div>
         </div>
 
-        <p className="text-xs font-mono text-text-muted/40 mb-2 -mt-3">
+        <p className="text-xs font-mono text-text-muted mb-2 -mt-3">
           Click a bar to drill down · Drag to select a range
         </p>
 

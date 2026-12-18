@@ -218,7 +218,7 @@ export function FacetExtractionSettings({
                       type="text"
                       value={rule.regex}
                       onChange={(e) => updateRule(idx, { regex: e.target.value })}
-                      className="w-full bg-transparent border-none focus:ring-0 text-sm text-text-primary font-mono h-6 placeholder:text-text-muted/30"
+                      className="w-full bg-transparent border-none focus:ring-0 text-sm text-text-primary font-mono h-6 placeholder:text-text-muted"
                       placeholder="e.g. user_id=(\d+)"
                     />
                   </td>

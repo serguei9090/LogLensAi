@@ -176,7 +176,7 @@ export function ImportFeedModal({
           "bg-bg-base/90 backdrop-blur-xl",
           isProcessing ? "cursor-not-allowed" : "cursor-default",
         )}
-        className="w-full max-w-[560px] p-0 gap-0 block bg-bg-surface border border-border/80 rounded-[2rem] shadow-[0_30px_60px_-15px_rgba(0,0,0,0.8)] overflow-hidden"
+        className="w-full max-w-[560px] p-0 gap-0 block bg-bg-surface border border-border rounded-[2rem] shadow-[0_30px_60px_-15px_rgba(0,0,0,0.8)] overflow-hidden"
       >
         <div className="flex items-center justify-between px-8 py-6 border-b border-border/50 bg-white/[0.03]">
           <div>
@@ -185,7 +185,7 @@ export function ImportFeedModal({
                 Ingest Source
               </DialogTitle>
             </div>
-            <DialogDescription className="text-xs text-text-muted opacity-60">
+            <DialogDescription className="text-xs text-text-muted">
               Connect a data source for real-time analysis
             </DialogDescription>
           </div>
@@ -200,7 +200,7 @@ export function ImportFeedModal({
                 onOpenChange(false);
               }
             }}
-            className="text-text-muted/50 hover:text-text-primary"
+            className="text-text-muted hover:text-text-primary"
           >
             <X className="size-5" />
           </Button>

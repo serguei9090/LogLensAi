@@ -374,7 +374,7 @@ export function SettingsPanel({ onSave }: { readonly onSave: (settings: AppSetti
                 <input
                   id="custom-skill-name"
                   placeholder="e.g. log-summarizer"
-                  className="w-full px-4 py-2.5 rounded-xl text-xs bg-bg-surface border border-border text-text-primary placeholder:text-text-muted/30 focus-ring transition-all"
+                  className="w-full px-4 py-2.5 rounded-xl text-xs bg-bg-surface border border-border text-text-primary placeholder:text-text-muted focus-ring transition-all"
                 />
 
                 <SectionLabel htmlFor="custom-skill-directory">Upload Skill Directory</SectionLabel>
@@ -408,7 +408,7 @@ export function SettingsPanel({ onSave }: { readonly onSave: (settings: AppSetti
             >
               Cancel
             </Button>
-            <Button className="px-5 py-2 text-xs font-bold text-white bg-primary hover:bg-primary-hover rounded-lg transition-colors shadow-lg active:scale-95 h-auto">
+            <Button className="px-5 py-2 text-xs font-bold rounded-lg transition-colors shadow-lg active:scale-95 h-auto">
               Install Skill
             </Button>
           </DialogFooter>
@@ -440,10 +440,7 @@ export function SettingsPanel({ onSave }: { readonly onSave: (settings: AppSetti
             >
               Cancel
             </Button>
-            <Button
-              className="bg-red-600 hover:bg-red-700 text-white border-none"
-              onClick={handleResetAll}
-            >
+            <Button variant="destructive" onClick={handleResetAll}>
               Reset Everything
             </Button>
           </DialogFooter>
@@ -472,10 +469,7 @@ export function SettingsPanel({ onSave }: { readonly onSave: (settings: AppSetti
             >
               Cancel
             </Button>
-            <Button
-              className="bg-red-600 hover:bg-red-700 text-white border-none"
-              onClick={handleResetPatterns}
-            >
+            <Button variant="destructive" onClick={handleResetPatterns}>
               Clear Patterns
             </Button>
           </DialogFooter>
@@ -514,10 +508,7 @@ export function SettingsPanel({ onSave }: { readonly onSave: (settings: AppSetti
             >
               Cancel
             </Button>
-            <Button
-              className="bg-red-600 hover:bg-red-700 text-white border-none"
-              onClick={handleFactoryReset}
-            >
+            <Button variant="destructive" onClick={handleFactoryReset}>
               Wipe Everything
             </Button>
           </DialogFooter>

@@ -116,7 +116,7 @@ function SourceItemImpl({
         }}
       >
         <FileText
-          className={cn("h-3.5 w-3.5 shrink-0", active ? "text-primary" : "text-text-muted/60")}
+          className={cn("h-3.5 w-3.5 shrink-0", active ? "text-primary" : "text-text-muted")}
         />
         <span className="truncate flex-1 min-w-0">{source.name}</span>
         {badgeStatus && (

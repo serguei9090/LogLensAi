@@ -210,7 +210,10 @@ export function DashboardPage() {
                 ) : (
                   <div className="h-[80px] w-full bg-bg-surface/20 rounded animate-pulse" />
                 )}
-                <Activity className="absolute -bottom-4 -right-4 size-32 text-text-muted/5 opacity-5 pointer-events-none" />
+                <Activity
+                  aria-hidden="true"
+                  className="absolute -bottom-4 -right-4 size-32 text-border opacity-10 pointer-events-none"
+                />
               </section>
             </div>
           ) : (

@@ -124,4 +124,175 @@ describe("Accessibility static guardrails", () => {
       `Found bare outline-none without focus-visible replacement — use \`.focus-ring\` or explicit \`focus-visible:\` styles:\n${violations.join("\n")}`,
     ).toEqual([]);
   });
+
+  it("forbids solid `bg-primary` or `bg-error` paired with `text-white` (WCAG 1.4.3)", () => {
+    const violations: string[] = [];
+
+    for (const file of files) {
+      const relPath = relative(process.cwd(), file);
+      const lines = stripComments(readFileSync(file, "utf8")).split("\n");
+      lines.forEach((line, index) => {
+        const hasSolidAccentBg = /(?:^|[\s"'`])bg-(?:primary|error)(?![/\w-])/.test(line);
+        const hasTextWhite = /(?:^|[\s"'`])text-white(?![/\w-])/.test(line);
+        if (hasSolidAccentBg && hasTextWhite) {
+          violations.push(`${relPath}:${index + 1}: ${line.trim()}`);
+        }
+      });
+    }
+
+    expect(
+      violations,
+      `Found solid bg-primary/bg-error paired with text-white — use Button default/destructive variants or text-text-inverse instead:\n${violations.join("\n")}`,
+    ).toEqual([]);
+  });
+
+  it("forbids opacity modifiers on `text-text-muted` or `placeholder:text-text-muted` on non-disabled elements (WCAG 1.4.3)", () => {
+    const violations: string[] = [];
+
+    for (const file of files) {
+      const relPath = relative(process.cwd(), file);
+      const lines = stripComments(readFileSync(file, "utf8")).split("\n");
+      lines.forEach((line, index) => {
+        if (!/(?:^|[\s"'`])(?:placeholder:)?text-text-muted\/\d+\b/.test(line)) {
+          return;
+        }
+        const isDisabledState =
+          /\bdisabled:(?:placeholder:)?text-text-muted\/\d+\b/.test(line) ||
+          /\bcursor-not-allowed\b/.test(line) ||
+          /\baria-disabled\b/.test(line);
+        if (isDisabledState) {
+          return;
+        }
+        violations.push(`${relPath}:${index + 1}: ${line.trim()}`);
+      });
+    }
+
+    expect(
+      violations,
+      `Found contrast-reducing opacity modifier on text-text-muted — use full-opacity text-text-muted or placeholder:text-text-muted instead:\n${violations.join("\n")}`,
+    ).toEqual([]);
+  });
+});
+
+function parseThemeHexTokens(cssSource: string): Record<string, string> {
+  const themeMatch = cssSource.match(/@theme\s*\{([\s\S]*?)\}/);
+  if (!themeMatch) {
+    throw new Error("Could not find @theme block in src/styles/globals.css");
+  }
+  const tokens: Record<string, string> = {};
+  const tokenRegex = /(--color-[a-z0-9-]+)\s*:\s*(#[0-9a-fA-F]{6})\s*;/g;
+  for (const match of themeMatch[1].matchAll(tokenRegex)) {
+    tokens[match[1]] = match[2].toLowerCase();
+  }
+  return tokens;
+}
+
+function relativeLuminance(hex: string): number {
+  const clean = hex.replace("#", "");
+  const r = Number.parseInt(clean.slice(0, 2), 16) / 255;
+  const g = Number.parseInt(clean.slice(2, 4), 16) / 255;
+  const b = Number.parseInt(clean.slice(4, 6), 16) / 255;
+  const toLinear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
+}
+
+function contrastRatio(hexA: string, hexB: string): number {
+  const l1 = relativeLuminance(hexA);
+  const l2 = relativeLuminance(hexB);
+  const lighter = Math.max(l1, l2);
+  const darker = Math.min(l1, l2);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+describe("WCAG 2.2 dark-theme contrast matrix (src/styles/globals.css)", () => {
+  const cssSource = readFileSync(join(SRC_ROOT, "styles", "globals.css"), "utf8");
+  const tokens = parseThemeHexTokens(cssSource);
+
+  const darkSurfaces = [
+    "--color-bg-app",
+    "--color-bg-sidebar",
+    "--color-bg-base",
+    "--color-bg-tooltip",
+    "--color-bg-surface",
+    "--color-bg-surface-bright",
+    "--color-bg-hover",
+  ] as const;
+
+  const textAndSemanticTokens = [
+    "--color-text-primary",
+    "--color-text-secondary",
+    "--color-text-muted",
+    "--color-primary",
+    "--color-primary-hover",
+    "--color-error",
+    "--color-warning",
+    "--color-info",
+    "--color-debug",
+  ] as const;
+
+  it("ensures all text and semantic foreground tokens achieve >= 4.5:1 on every dark surface (WCAG 1.4.3)", () => {
+    const failures: string[] = [];
+
+    for (const fg of textAndSemanticTokens) {
+      const fgHex = tokens[fg];
+      expect(fgHex, `Missing token ${fg} in @theme`).toBeDefined();
+
+      for (const bg of darkSurfaces) {
+        const bgHex = tokens[bg];
+        expect(bgHex, `Missing token ${bg} in @theme`).toBeDefined();
+
+        const ratio = contrastRatio(fgHex, bgHex);
+        if (ratio < 4.5) {
+          failures.push(`${fg} (${fgHex}) on ${bg} (${bgHex}) = ${ratio.toFixed(2)}:1 (< 4.5:1)`);
+        }
+      }
+    }
+
+    expect(failures, `Failing text/surface contrast pairs:\n${failures.join("\n")}`).toEqual([]);
+  });
+
+  it("ensures inverse button text and semantic badge pairings achieve >= 4.5:1 (WCAG 1.4.3)", () => {
+    const semanticPairs: ReadonlyArray<readonly [string, string]> = [
+      ["--color-text-inverse", "--color-primary"],
+      ["--color-text-inverse", "--color-primary-hover"],
+      ["--color-text-inverse", "--color-error"],
+      ["--color-primary", "--color-primary-muted"],
+      ["--color-error", "--color-error-bg"],
+    ];
+
+    const failures: string[] = [];
+    for (const [fg, bg] of semanticPairs) {
+      const fgHex = tokens[fg];
+      const bgHex = tokens[bg];
+      expect(fgHex, `Missing token ${fg} in @theme`).toBeDefined();
+      expect(bgHex, `Missing token ${bg} in @theme`).toBeDefined();
+
+      const ratio = contrastRatio(fgHex, bgHex);
+      if (ratio < 4.5) {
+        failures.push(`${fg} (${fgHex}) on ${bg} (${bgHex}) = ${ratio.toFixed(2)}:1 (< 4.5:1)`);
+      }
+    }
+
+    expect(failures, `Failing semantic contrast pairs:\n${failures.join("\n")}`).toEqual([]);
+  });
+
+  it("ensures --color-border achieves >= 3.0:1 on every dark surface (WCAG 1.4.11)", () => {
+    const borderHex = tokens["--color-border"];
+    expect(borderHex, "Missing token --color-border in @theme").toBeDefined();
+
+    const failures: string[] = [];
+    for (const bg of darkSurfaces) {
+      const bgHex = tokens[bg];
+      expect(bgHex, `Missing token ${bg} in @theme`).toBeDefined();
+
+      const ratio = contrastRatio(borderHex, bgHex);
+      if (ratio < 3.0) {
+        failures.push(
+          `--color-border (${borderHex}) on ${bg} (${bgHex}) = ${ratio.toFixed(2)}:1 (< 3.0:1)`,
+        );
+      }
+    }
+
+    expect(failures, `Failing border/surface contrast pairs:\n${failures.join("\n")}`).toEqual([]);
+  });
 });

@@ -167,7 +167,7 @@ export function TableOverlays({
           )}
         </div>
         {(isQueued || isIndexing) && (
-          <div className="mt-12 flex items-center gap-6 text-xs font-bold uppercase tracking-widest text-text-muted/30">
+          <div className="mt-12 flex items-center gap-6 text-xs font-bold uppercase tracking-widest text-text-muted">
             <div className="flex items-center gap-1.5">
               <Download className="size-3" /> local files
             </div>
@@ -228,12 +228,12 @@ export function TableOverlays({
         </p>
         <Button
           onClick={onImport}
-          className="mt-8 px-8 py-6 rounded-2xl bg-primary hover:bg-primary-hover text-white font-bold shadow-xl shadow-primary/20 transition-all active:scale-95 group z-10"
+          className="mt-8 px-8 py-6 rounded-2xl font-bold shadow-xl shadow-primary/20 transition-all active:scale-95 group z-10"
         >
           <Rocket className="size-5 mr-2 group-hover:-translate-y-0.5 transition-transform duration-200 ease-out" />
           Import First Log
         </Button>
-        <div className="mt-12 flex items-center gap-6 text-xs font-bold uppercase tracking-widest text-text-muted/30 z-10">
+        <div className="mt-12 flex items-center gap-6 text-xs font-bold uppercase tracking-widest text-text-muted z-10">
           <div className="flex items-center gap-1.5">
             <Download className="size-3" /> local files
           </div>

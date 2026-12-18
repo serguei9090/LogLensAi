@@ -78,7 +78,7 @@ function SortableColumnRow({
       <span
         {...attributes}
         {...listeners}
-        className="cursor-grab active:cursor-grabbing text-text-muted/40 hover:text-text-muted transition-colors p-1"
+        className="cursor-grab active:cursor-grabbing text-text-muted hover:text-text-muted transition-colors p-1"
         title="Drag to reorder column"
       >
         <GripVertical className="size-3.5 shrink-0" />
@@ -279,7 +279,7 @@ export function ColumnManagerSidebar() {
 
         <ScrollArea className="flex-1 min-h-0">
           <div className="p-3">
-            <span className="text-[9px] font-bold uppercase tracking-widest text-text-muted/60 block mb-3 px-1">
+            <span className="text-[9px] font-bold uppercase tracking-widest text-text-muted block mb-3 px-1">
               Active Layout Order (Drag to sort)
             </span>
 

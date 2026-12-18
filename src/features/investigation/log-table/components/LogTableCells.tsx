@@ -39,7 +39,7 @@ export function ClusterCell({ log, anomalousClusters, onAnalyzeCluster }: Cluste
             #{log.cluster_id}
           </Button>
           {log.cluster_percent !== undefined && (
-            <span className="text-xs text-text-muted/60 font-medium whitespace-nowrap">
+            <span className="text-xs text-text-muted font-medium whitespace-nowrap">
               {Number(log.cluster_percent).toFixed(1)}%
             </span>
           )}
@@ -161,7 +161,7 @@ export function CustomFacetCell({ log, custom }: CustomFacetCellProps) {
       className="px-3 py-2 align-top whitespace-nowrap overflow-hidden text-ellipsis text-xs"
     >
       {cellValue === null ? (
-        <span className="text-text-muted/30">—</span>
+        <span className="text-text-muted">—</span>
       ) : (
         <span className={className}>{cellValue}</span>
       )}
@@ -195,7 +195,7 @@ export function LogTableCell({
       return (
         <td
           key="id"
-          className="px-3 py-2 text-center text-text-muted/50 select-none group-hover:text-text-secondary align-top font-bold"
+          className="px-3 py-2 text-center text-text-muted select-none group-hover:text-text-secondary align-top font-bold"
         >
           {log.line_id + 1}
         </td>

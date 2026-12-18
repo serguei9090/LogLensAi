@@ -127,12 +127,10 @@ export function AtMentionMenu({
     return (
       <div className="absolute bottom-full mb-3 left-0 right-0 z-50 rounded-xl border border-border/80 bg-bg-surface/95 backdrop-blur-2xl shadow-2xl p-4 text-center text-xs font-mono text-text-muted animate-in fade-in slide-in-from-bottom-2 duration-150">
         <div className="flex items-center justify-center gap-2 mb-1">
-          <Search className="size-4 text-text-muted/60" />
+          <Search className="size-4 text-text-muted" />
           <span>No catalogs or workspaces matching &ldquo;{query}&rdquo;</span>
         </div>
-        <p className="text-[11px] text-text-muted/60">
-          Type a filename or workspace name to search
-        </p>
+        <p className="text-[11px] text-text-muted">Type a filename or workspace name to search</p>
       </div>
     );
   }
@@ -145,7 +143,7 @@ export function AtMentionMenu({
           <span className="font-bold text-xs">@</span>
           <span className="text-text-secondary">Attach Catalog or Workspace</span>
         </span>
-        <span className="text-[10px] text-text-muted/70">
+        <span className="text-[10px] text-text-muted">
           {items.length} options • ↑↓ Navigate • Enter
         </span>
       </div>

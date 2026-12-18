@@ -80,7 +80,7 @@ export function SampleViewer({
             );
           })
         ) : (
-          <div className="h-full flex items-center justify-center text-text-muted/40 italic">
+          <div className="h-full flex items-center justify-center text-text-muted italic">
             {isLoading ? "Sampling log stream..." : "No samples found."}
           </div>
         )}

@@ -12,7 +12,7 @@ export const TABS: TabOption[] = [
 ];
 
 export const inputCls =
-  "w-full h-10 px-4 rounded-xl text-sm bg-bg-surface border border-border text-text-primary placeholder:text-text-muted/30 focus-ring transition-all font-sans";
+  "w-full h-10 px-4 rounded-xl text-sm bg-bg-surface border border-border text-text-primary placeholder:text-text-muted focus-ring transition-all font-sans";
 
 export const labelCls =
   "text-xs font-bold uppercase tracking-wider text-text-muted mb-2 ml-1 block";

@@ -162,11 +162,11 @@ export function SlashCommandMenu({
       <div ref={listRef} className="overflow-y-auto max-h-72 p-1.5 space-y-0.5 custom-scrollbar">
         {filteredItems.length === 0 ? (
           <div className="py-8 px-4 text-center">
-            <Search className="size-5 text-text-muted/40 mx-auto mb-2" />
+            <Search className="size-5 text-text-muted mx-auto mb-2" />
             <p className="text-xs text-text-muted font-mono">
               No matching skills or blueprints found
             </p>
-            <p className="text-[11px] text-text-muted/60 mt-1">
+            <p className="text-[11px] text-text-muted mt-1">
               Try /histogram, /timeline, /errors, /table
             </p>
           </div>
@@ -245,7 +245,7 @@ export function SlashCommandMenu({
       </div>
 
       {/* Footer helper */}
-      <div className="px-3 py-1.5 border-t border-white/5 bg-white/[0.01] flex items-center justify-between text-[10px] font-mono text-text-muted/70">
+      <div className="px-3 py-1.5 border-t border-white/5 bg-white/[0.01] flex items-center justify-between text-[10px] font-mono text-text-muted">
         <div className="flex items-center gap-2">
           <span>
             Use <kbd className="px-1 py-0.5 rounded bg-white/5 border border-white/10">↑</kbd>
