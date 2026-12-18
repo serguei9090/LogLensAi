@@ -59,14 +59,13 @@ type FileTailer struct {
 	stopCh chan struct{}
 	doneCh chan struct{}
 
-	cfgMu     sync.Mutex
-	cfg       *metadata.ParserConfig
-	cfgTZ     float64
-	cfgExpiry time.Time
-
-	rulesMu     sync.Mutex
+	extractorMu sync.Mutex
+	cfg         *metadata.ParserConfig
+	cfgTZ       float64
+	cfgExpiry   time.Time
 	rules       []metadata.Rule
 	rulesExpiry time.Time
+	extractor   *metadata.Extractor
 }
 
 // NewFileTailer builds a tailer for filepath under workspaceID. sourceID
@@ -167,10 +166,7 @@ func (t *FileTailer) processLine(line string, lineID int64) {
 		return
 	}
 
-	rules := t.getRules()
-	cfg, tz := t.getParserConfig()
-
-	md := metadata.ExtractLogMetadata(line, rules, cfg, tz)
+	md := t.getExtractor().Extract(line)
 
 	var facetsJSON *string
 	if len(md.Facets) > 0 {
@@ -238,18 +234,39 @@ func (t *FileTailer) flushBatch(batch []pendingLogRow) {
 	}
 }
 
-// getParserConfig returns the cached (30s TTL) parser config + tz offset for
-// this (workspace, source), refetching from `fusion_configs` on expiry.
-// Ports FileTailer._get_parser_config.
-func (t *FileTailer) getParserConfig() (*metadata.ParserConfig, float64) {
-	t.cfgMu.Lock()
-	defer t.cfgMu.Unlock()
+// getExtractor returns the cached *metadata.Extractor for this tailer,
+// refreshing rules on the 10s TTL (rulesCacheTTL) and parser config on the
+// 30s TTL (parserConfigCacheTTL), and rebuilding the extractor only when
+// either cache refreshes.
+func (t *FileTailer) getExtractor() *metadata.Extractor {
+	t.extractorMu.Lock()
+	defer t.extractorMu.Unlock()
 
 	now := time.Now()
-	if t.cfg != nil && now.Before(t.cfgExpiry) {
-		return t.cfg, t.cfgTZ
+	rebuilt := false
+
+	if t.rules == nil || !now.Before(t.rulesExpiry) {
+		t.rules = t.loadRules()
+		t.rulesExpiry = now.Add(rulesCacheTTL)
+		rebuilt = true
 	}
 
+	if t.cfg == nil || !now.Before(t.cfgExpiry) {
+		t.cfg, t.cfgTZ = t.loadParserConfig()
+		t.cfgExpiry = now.Add(parserConfigCacheTTL)
+		rebuilt = true
+	}
+
+	if t.extractor == nil || rebuilt {
+		t.extractor = metadata.NewExtractor(t.rules, t.cfg, t.cfgTZ)
+	}
+
+	return t.extractor
+}
+
+// loadParserConfig fetches parser config + tz offset for this
+// (workspace, source) from `fusion_configs`. Ports FileTailer._get_parser_config.
+func (t *FileTailer) loadParserConfig() (*metadata.ParserConfig, float64) {
 	cfg := &metadata.ParserConfig{}
 	var tz float64
 	if raw, tzOffset, err := t.db.FusionParserConfig(t.WorkspaceID, t.SourceID); err == nil {
@@ -263,24 +280,12 @@ func (t *FileTailer) getParserConfig() (*metadata.ParserConfig, float64) {
 	} else {
 		log.Printf("[FileTailer] Failed to load parser config for %s/%s: %v", t.WorkspaceID, t.SourceID, err)
 	}
-
-	t.cfg = cfg
-	t.cfgTZ = tz
-	t.cfgExpiry = now.Add(parserConfigCacheTTL)
-	return t.cfg, t.cfgTZ
+	return cfg, tz
 }
 
-// getRules returns the cached (10s TTL) combined global + workspace facet
-// extraction rules, refetching on expiry. Ports FileTailer._get_rules.
-func (t *FileTailer) getRules() []metadata.Rule {
-	t.rulesMu.Lock()
-	defer t.rulesMu.Unlock()
-
-	now := time.Now()
-	if t.rules != nil && now.Before(t.rulesExpiry) {
-		return t.rules
-	}
-
+// loadRules fetches the combined global + workspace facet extraction rules.
+// Ports FileTailer._get_rules.
+func (t *FileTailer) loadRules() []metadata.Rule {
 	var rules []metadata.Rule
 	globalJSON, wsJSON, err := t.db.FacetExtractionRulesJSON(t.WorkspaceID)
 	if err != nil {
@@ -293,9 +298,7 @@ func (t *FileTailer) getRules() []metadata.Rule {
 	if rules == nil {
 		rules = []metadata.Rule{}
 	}
-	t.rules = rules
-	t.rulesExpiry = now.Add(rulesCacheTTL)
-	return t.rules
+	return rules
 }
 
 // --- JSON shapes for parser_config / facet_extractions columns ---

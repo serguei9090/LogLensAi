@@ -88,10 +88,11 @@ func (a *App) IngestLogs(req models.IngestLogsRequest) (any, *models.RPCError) {
 
 		rules := a.getFacetRules(k.ws)
 		cfg, tz := a.getParserConfig(k.ws, k.src)
+		extractor := metadata.NewExtractor(rules, cfg, tz)
 
 		rows := make([]db.LogInsertRow, len(entries))
 		for i, e := range entries {
-			md := metadata.ExtractLogMetadata(rawLines[i], rules, cfg, tz)
+			md := extractor.Extract(rawLines[i])
 
 			ts := md.Timestamp
 			if e.Timestamp != nil && *e.Timestamp != "" {
@@ -163,6 +164,7 @@ func (a *App) IngestLocalFile(req models.IngestLocalFileRequest) (any, *models.R
 
 	rules := a.getFacetRules(req.WorkspaceID)
 	cfg, tz := a.getParserConfig(req.WorkspaceID, req.SourceID)
+	extractor := metadata.NewExtractor(rules, cfg, tz)
 	nowTS := time.Now().Format("2006-01-02 15:04:05")
 
 	processed := 0
@@ -174,7 +176,7 @@ func (a *App) IngestLocalFile(req models.IngestLocalFileRequest) (any, *models.R
 
 		rows := make([]db.LogInsertRow, len(chunk))
 		for i, line := range chunk {
-			md := metadata.ExtractLogMetadata(line, rules, cfg, tz)
+			md := extractor.Extract(line)
 			rows[i] = db.LogInsertRow{
 				WorkspaceID:     req.WorkspaceID,
 				SourceID:        req.SourceID,

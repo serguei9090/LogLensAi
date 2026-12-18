@@ -1,7 +1,11 @@
 package metadata
 
 import (
+	"bytes"
+	"log"
+	"reflect"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -232,4 +236,265 @@ func TestIsNewLogHeader(t *testing.T) {
 			t.Errorf("IsNewLogHeader(%q) = %v, want %v", tc.line, got, tc.want)
 		}
 	}
+}
+
+func TestExtractor_MatchesExtractLogMetadata(t *testing.T) {
+	enabledTrue := true
+	enabledFalse := false
+	autoDetectFalse := false
+
+	cases := []struct {
+		name  string
+		line  string
+		rules []Rule
+		cfg   *ParserConfig
+		tz    float64
+	}{
+		{
+			name: "custom named and positional rules with group defaults and out-of-range",
+			line: "2024-01-02 03:04:05 INFO login user=42 req=abc-123 pair=foo:bar",
+			rules: []Rule{
+				{Name: "user_id", Regex: `user=(?P<user_id>\d+)`, Enabled: &enabledTrue},
+				{Name: "req_id", Regex: `req=(\S+)`, Group: 0}, // 0 defaults to 1
+				{Name: "second", Regex: `pair=(\w+):(\w+)`, Group: 2},
+				{Name: "oob", Regex: `req=(\S+)`, Group: 5},  // out-of-range ignored
+				{Name: "neg", Regex: `req=(\S+)`, Group: -1}, // negative caught by recover()
+				{Name: "disabled", Regex: `user=(\d+)`, Enabled: &enabledFalse},
+				{Name: "", Regex: `user=(\d+)`},          // empty name skipped
+				{Name: "empty_re", Regex: ""},            // empty regex skipped
+				{Name: "invalid_re", Regex: `(unclosed`}, // invalid regex skipped
+			},
+			cfg: nil,
+			tz:  0,
+		},
+		{
+			name: "parser TimestampRegex and TimestampFormat with tz offset",
+			line: "event ts=25/12/2024 08:30:00 WARN payload service=auth",
+			rules: []Rule{
+				{Name: "service", Regex: `service=(?P<service>\w+)`},
+			},
+			cfg: &ParserConfig{
+				TimestampRegex:  `ts=(?P<timestamp>[\d/]+ [\d:]+)`,
+				TimestampFormat: "%d/%m/%Y %H:%M:%S",
+			},
+			tz: 2.0,
+		},
+		{
+			name: "parser source Regex overrides timestamp level and message",
+			line: "2024-01-02 03:04:05 [warn] disk getting full host=web-01",
+			rules: []Rule{
+				{Name: "host", Regex: `host=(\S+)`},
+			},
+			cfg: &ParserConfig{
+				Regex: `^(?P<timestamp>\S+ \S+) \[(?P<level>\w+)\] (?P<message>.*)$`,
+			},
+			tz: -1.5,
+		},
+		{
+			name: "invalid parser regexes silently fall through to auto-detect",
+			line: "2024-05-06 07:08:09 ERROR connection reset peer=10.0.0.1",
+			rules: []Rule{
+				{Name: "peer", Regex: `peer=([\d.]+)`},
+			},
+			cfg: &ParserConfig{
+				TimestampRegex: `([invalid`,
+				Regex:          `([also-invalid`,
+			},
+			tz: 0,
+		},
+		{
+			name: "CLF facets overridden by custom rule",
+			line: apacheLine404,
+			rules: []Rule{
+				{Name: "http_status", Regex: `"(?:GET|POST)\s[^"]*"\s+(\d{3})`, Group: 1},
+				{Name: "custom_override", Regex: `Googlebot/([\d.]+)`},
+			},
+			cfg: nil,
+			tz:  0,
+		},
+		{
+			name: "multiline log parses first line and reattaches rest while rules scan full block",
+			line: "2024-01-02 03:04:05 [error] panic in handler\n  at foo.bar(trace_id=xyz999)\n  at baz.qux()",
+			rules: []Rule{
+				{Name: "trace_id", Regex: `trace_id=(?P<trace_id>\w+)`},
+			},
+			cfg: &ParserConfig{
+				Regex: `^(?P<timestamp>\S+ \S+) \[(?P<level>\w+)\] (?P<message>.*)$`,
+			},
+			tz: 0,
+		},
+		{
+			name: "auto-detect disabled without custom timestamp uses fallback",
+			line: "2024-01-02 03:04:05 INFO should-not-parse-ts key=val",
+			rules: []Rule{
+				{Name: "key", Regex: `key=(\w+)`},
+			},
+			cfg: &ParserConfig{
+				TimestampAutoDetect: &autoDetectFalse,
+			},
+			tz: 0,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ext := NewExtractor(tc.rules, tc.cfg, tc.tz)
+			got := ext.Extract(tc.line)
+			want := ExtractLogMetadata(tc.line, tc.rules, tc.cfg, tc.tz)
+
+			// When auto-detect is disabled and no parser regex matches, Timestamp
+			// falls back to time.Now(); compare non-empty instead of exact second
+			// boundary. Otherwise Timestamp must match identically.
+			if tc.cfg != nil && tc.cfg.TimestampAutoDetect != nil && !*tc.cfg.TimestampAutoDetect {
+				if got.Timestamp == "" || want.Timestamp == "" {
+					t.Fatalf("expected non-empty fallback timestamps, got=%q want=%q", got.Timestamp, want.Timestamp)
+				}
+			} else if got.Timestamp != want.Timestamp {
+				t.Errorf("Timestamp = %q, want %q", got.Timestamp, want.Timestamp)
+			}
+			if got.IngestTimestamp == "" {
+				t.Errorf("expected non-empty IngestTimestamp")
+			}
+			if got.Level != want.Level {
+				t.Errorf("Level = %q, want %q", got.Level, want.Level)
+			}
+			if got.Message != want.Message {
+				t.Errorf("Message = %q, want %q", got.Message, want.Message)
+			}
+			if !reflect.DeepEqual(got.Facets, want.Facets) {
+				t.Errorf("Facets = %v, want %v", got.Facets, want.Facets)
+			}
+		})
+	}
+}
+
+func TestNewExtractor_LogsInvalidRuleRegexOnce(t *testing.T) {
+	var buf bytes.Buffer
+	origOut := log.Writer()
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(origOut) })
+
+	rules := []Rule{
+		{Name: "bad_rule", Regex: `(unclosed`},
+		{Name: "good_rule", Regex: `user=(\d+)`},
+	}
+
+	ext := NewExtractor(rules, nil, 0)
+	for i := 0; i < 10; i++ {
+		md := ext.Extract("2024-01-02 03:04:05 INFO user=42")
+		if md.Facets["good_rule"] != "42" {
+			t.Fatalf("iteration %d: facets[good_rule] = %q, want 42", i, md.Facets["good_rule"])
+		}
+		if _, exists := md.Facets["bad_rule"]; exists {
+			t.Fatalf("iteration %d: unexpected facet from bad_rule", i)
+		}
+	}
+
+	logged := buf.String()
+	if count := strings.Count(logged, `custom extraction rule "bad_rule" failed to compile`); count != 1 {
+		t.Fatalf("expected compile error to be logged once, got %d times in:\n%s", count, logged)
+	}
+}
+
+func TestExtractor_ConcurrentExtract(t *testing.T) {
+	cfg := &ParserConfig{
+		Regex: `^(?P<timestamp>\S+ \S+) \[(?P<level>\w+)\] (?P<message>.*)$`,
+	}
+	rules := []Rule{
+		{Name: "user_id", Regex: `user=(?P<user_id>\d+)`},
+		{Name: "req_id", Regex: `req=(\S+)`},
+		{Name: "region", Regex: `region=(\w+)`},
+	}
+	ext := NewExtractor(rules, cfg, 1.0)
+
+	const goroutines = 16
+	const iters = 200
+	var wg sync.WaitGroup
+	wg.Add(goroutines)
+	for g := 0; g < goroutines; g++ {
+		go func(id int) {
+			defer wg.Done()
+			line := "2024-01-02 03:04:05 [error] request failed user=99 req=r-abc region=us"
+			for i := 0; i < iters; i++ {
+				md := ext.Extract(line)
+				if md.Level != "ERROR" {
+					t.Errorf("Level = %q, want ERROR", md.Level)
+					return
+				}
+				if md.Timestamp != "2024-01-02 04:04:05.000" {
+					t.Errorf("Timestamp = %q, want 2024-01-02 04:04:05.000", md.Timestamp)
+					return
+				}
+				if md.Message != "request failed user=99 req=r-abc region=us" {
+					t.Errorf("Message = %q", md.Message)
+					return
+				}
+				if md.Facets["user_id"] != "99" || md.Facets["req_id"] != "r-abc" || md.Facets["region"] != "us" {
+					t.Errorf("unexpected facets: %v", md.Facets)
+					return
+				}
+			}
+		}(g)
+	}
+	wg.Wait()
+}
+
+var (
+	benchSampleLine = "2026-06-02 13:59:46 [error] payment failed user=4219 req=req-99812 region=us-east-1 service=billing latency_ms=245 status=502 host=app-07 env=prod trace=tr-774123 shard=s04"
+	bench5Rules     = []Rule{
+		{Name: "user", Regex: `user=(?P<user>\d+)`},
+		{Name: "req", Regex: `req=(?P<req>\S+)`},
+		{Name: "region", Regex: `region=(?P<region>[\w-]+)`},
+		{Name: "service", Regex: `service=(?P<service>\w+)`},
+		{Name: "latency_ms", Regex: `latency_ms=(?P<latency_ms>\d+)`},
+	}
+	bench10Rules = append(append([]Rule(nil), bench5Rules...),
+		Rule{Name: "status", Regex: `status=(?P<status>\d+)`},
+		Rule{Name: "host", Regex: `host=(?P<host>[\w-]+)`},
+		Rule{Name: "env", Regex: `env=(?P<env>\w+)`},
+		Rule{Name: "trace", Regex: `trace=(?P<trace>[\w-]+)`},
+		Rule{Name: "shard", Regex: `shard=(?P<shard>\w+)`},
+	)
+	benchParserRegex = &ParserConfig{
+		Regex: `^(?P<timestamp>\S+ \S+) \[(?P<level>\w+)\] (?P<message>.*)$`,
+	}
+	benchTSRegex = &ParserConfig{
+		TimestampRegex:  `^(?P<timestamp>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})`,
+		TimestampFormat: "%Y-%m-%d %H:%M:%S",
+	}
+	benchSink Metadata
+)
+
+func BenchmarkExtractLogMetadata(b *testing.B) {
+	b.Run("5Rules_ParserRegex", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			benchSink = ExtractLogMetadata(benchSampleLine, bench5Rules, benchParserRegex, 0)
+		}
+	})
+	b.Run("10Rules_TimestampRegex", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			benchSink = ExtractLogMetadata(benchSampleLine, bench10Rules, benchTSRegex, 0)
+		}
+	})
+}
+
+func BenchmarkExtractorExtract(b *testing.B) {
+	b.Run("5Rules_ParserRegex", func(b *testing.B) {
+		ext := NewExtractor(bench5Rules, benchParserRegex, 0)
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			benchSink = ext.Extract(benchSampleLine)
+		}
+	})
+	b.Run("10Rules_TimestampRegex", func(b *testing.B) {
+		ext := NewExtractor(bench10Rules, benchTSRegex, 0)
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			benchSink = ext.Extract(benchSampleLine)
+		}
+	})
 }
