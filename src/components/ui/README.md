@@ -39,13 +39,15 @@ Base UI and Tailwind design-system primitive wrappers (`@base-ui/react`, `react-
 - `[dropdown-menu.tsx:DropdownMenuSubContent]` - Component wrapping `DropdownMenuContent` (`align='start'`, `alignOffset=-3`, `side='right'`, `sideOffset=0`).
 - `[input.tsx:Input]` - Component wrapping `InputPrimitive` (`@base-ui/react/input`).
 - `[label.tsx:Label]` - Styled `<label>` component.
+- `[live-announcer.tsx:LiveAnnouncerProvider]` - Root provider permanently mounting polite (`role="status"`) and assertive (`role="alert"`) `sr-only` live regions with milestone and interval throttling.
+- `[live-announcer.tsx:useAnnounce]` - Hook exposing `announce(message, politenessOrOptions)` and `clear(politeness?)` backed by `LiveAnnouncerProvider` (safe no-op outside provider).
 - `[popover.tsx:Popover]` - Component wrapping `PopoverPrimitive.Root`.
 - `[popover.tsx:PopoverTrigger]` - Component wrapping `PopoverPrimitive.Trigger`.
 - `[popover.tsx:PopoverContent]` - Component wrapping `Portal`, `Positioner`, and `Popup` (`align='center'`, `alignOffset=0`, `side='bottom'`, `sideOffset=4`).
 - `[popover.tsx:PopoverHeader]` - Popover header `div`.
 - `[popover.tsx:PopoverTitle]` - Component wrapping `PopoverPrimitive.Title`.
 - `[popover.tsx:PopoverDescription]` - Component wrapping `PopoverPrimitive.Description`.
-- `[progress.tsx:Progress]` - Component wrapping `ProgressPrimitive.Root` with embedded `ProgressTrack` and `ProgressIndicator`.
+- `[progress.tsx:Progress]` - Component wrapping `ProgressPrimitive.Root` with a single embedded `ProgressTrack` and `ProgressIndicator` (customizable via `trackClassName` and `indicatorClassName`), requiring `aria-label`, `aria-labelledby`, or `ProgressLabel` and supporting indeterminate `value={null}`.
 - `[progress.tsx:ProgressTrack]` - Component wrapping `ProgressPrimitive.Track`.
 - `[progress.tsx:ProgressIndicator]` - Component wrapping `ProgressPrimitive.Indicator`.
 - `[progress.tsx:ProgressLabel]` - Component wrapping `ProgressPrimitive.Label`.
@@ -62,6 +64,10 @@ Base UI and Tailwind design-system primitive wrappers (`@base-ui/react`, `react-
 - `[separator.tsx:Separator]` - Component wrapping `SeparatorPrimitive` (`orientation='horizontal'`).
 - `[skeleton.tsx:Skeleton]` - Pulsing placeholder `div`.
 - `[sonner.tsx:Toaster]` - Component wrapping `Sonner` (`sonner`) reading `useTheme()` (`theme='system'`).
+- `[status-region.tsx:statusRegionVariants]` - CVA variant config (`default | subtle | info | success | warning | unstyled`).
+- `[status-region.tsx:StatusRegion]` - Polite live region primitive (`role="status"`, `aria-live="polite"`, `aria-atomic="true"`) using `useRender(defaultTagName='div')` and `mergeProps`.
+- `[status-region.tsx:alertBannerVariants]` - CVA variant config (`error | warning | info | inline | unstyled`).
+- `[status-region.tsx:AlertBanner]` - Assertive live region primitive (`role="alert"`, `aria-live="assertive"`, `aria-atomic="true"`) using `useRender(defaultTagName='div')` and `mergeProps`.
 - `[switch.tsx:Switch]` - Component wrapping `SwitchPrimitive.Root` and `Thumb` (`size='default'`).
 - `[table.tsx:Table]` - Scroll-wrapped `<table>`.
 - `[table.tsx:TableHeader]` - Styled `<thead>`.

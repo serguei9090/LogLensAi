@@ -1,8 +1,46 @@
 import { Progress as ProgressPrimitive } from "@base-ui/react/progress";
+import type * as React from "react";
 
 import { cn } from "@/lib/utils";
 
-function Progress({ className, children, value, ...props }: ProgressPrimitive.Root.Props) {
+type ProgressBaseProps = Omit<
+  ProgressPrimitive.Root.Props,
+  "aria-label" | "aria-labelledby" | "children"
+> & {
+  /** Custom classes applied to the single embedded `ProgressTrack`. */
+  trackClassName?: string;
+  /** Custom classes applied to the single embedded `ProgressIndicator`. */
+  indicatorClassName?: string;
+};
+
+type ProgressAccessibleNameProps =
+  | {
+      "aria-label": string;
+      "aria-labelledby"?: string;
+      children?: React.ReactNode;
+    }
+  | {
+      "aria-label"?: string;
+      "aria-labelledby": string;
+      children?: React.ReactNode;
+    }
+  | {
+      "aria-label"?: undefined;
+      "aria-labelledby"?: undefined;
+      /** Must include a `<ProgressLabel>` child to provide an accessible name (WCAG 4.1.2). */
+      children: React.ReactElement | readonly React.ReactElement[];
+    };
+
+type ProgressProps = ProgressBaseProps & ProgressAccessibleNameProps;
+
+function Progress({
+  className,
+  trackClassName,
+  indicatorClassName,
+  children,
+  value,
+  ...props
+}: ProgressProps) {
   return (
     <ProgressPrimitive.Root
       value={value}
@@ -11,8 +49,8 @@ function Progress({ className, children, value, ...props }: ProgressPrimitive.Ro
       {...props}
     >
       {children}
-      <ProgressTrack>
-        <ProgressIndicator />
+      <ProgressTrack className={trackClassName}>
+        <ProgressIndicator className={indicatorClassName} />
       </ProgressTrack>
     </ProgressPrimitive.Root>
   );
@@ -61,4 +99,11 @@ function ProgressValue({ className, ...props }: ProgressPrimitive.Value.Props) {
   );
 }
 
-export { Progress, ProgressIndicator, ProgressLabel, ProgressTrack, ProgressValue };
+export {
+  Progress,
+  ProgressIndicator,
+  ProgressLabel,
+  ProgressTrack,
+  ProgressValue,
+  type ProgressProps,
+};

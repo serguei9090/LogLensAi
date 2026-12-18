@@ -1,7 +1,10 @@
-import { Progress, ProgressIndicator, ProgressTrack } from "@/components/ui/progress";
+import { useAnnounce } from "@/components/ui/live-announcer";
+import { Progress } from "@/components/ui/progress";
+import { StatusRegion } from "@/components/ui/status-region";
 import type { IngestionJob } from "@/lib/hooks/useIngestionStatus";
 import { cn } from "@/lib/utils";
 import { Loader2 } from "lucide-react";
+import { useEffect, useRef } from "react";
 
 interface IngestionOverlayProps {
   readonly job?: IngestionJob | null;
@@ -13,9 +16,37 @@ interface IngestionOverlayProps {
  * Features a circular progress arrow and a linear progress bar.
  */
 export function IngestionOverlay({ job, className }: IngestionOverlayProps) {
+  const { announce } = useAnnounce();
   const processed = Math.max(0, job?.processed_lines ?? 0);
+  const hasKnownTotal = Boolean(job && job.total_lines > 0);
   const total = Math.max(1, job?.total_lines ?? 1);
   const progress = Math.min(100, Math.max(0, Math.round((processed / total) * 100)));
+
+  const announcedStartRef = useRef(false);
+
+  useEffect(() => {
+    const key = `ingestion-overlay-${job?.id ?? "pending"}`;
+    if (!announcedStartRef.current) {
+      announcedStartRef.current = true;
+      announce("Ingesting logs started.", {
+        politeness: "polite",
+        throttleKey: key,
+        milestone: hasKnownTotal ? progress : 0,
+        milestoneStep: 25,
+        force: true,
+      });
+      return;
+    }
+
+    if (hasKnownTotal) {
+      announce(`Log ingestion ${progress}% complete.`, {
+        politeness: "polite",
+        throttleKey: key,
+        milestone: progress,
+        milestoneStep: 25,
+      });
+    }
+  }, [job?.id, hasKnownTotal, progress, announce]);
 
   return (
     <div
@@ -25,7 +56,7 @@ export function IngestionOverlay({ job, className }: IngestionOverlayProps) {
         className,
       )}
     >
-      <div className="relative mb-12">
+      <div className="relative mb-12" aria-hidden="true">
         {/* Glowing Background Rings */}
         <div className="absolute inset-0 rounded-full bg-primary/30 blur-3xl animate-pulse" />
         <div className="absolute -inset-4 rounded-full border border-primary/10 animate-[ping_3s_infinite]" />
@@ -37,7 +68,7 @@ export function IngestionOverlay({ job, className }: IngestionOverlayProps) {
       </div>
 
       <div className="max-w-md w-full px-8 space-y-6 text-center">
-        <div className="space-y-1">
+        <StatusRegion variant="unstyled" className="space-y-1">
           <h3 className="text-2xl font-black text-text-primary tracking-tighter uppercase italic">
             Ingesting Logs
           </h3>
@@ -46,24 +77,29 @@ export function IngestionOverlay({ job, className }: IngestionOverlayProps) {
               ? `${processed.toLocaleString()} / ${total.toLocaleString()} Lines Processed`
               : "Ingesting to Database..."}
           </p>
-        </div>
+        </StatusRegion>
 
         {/* Linear Progress Bar using shadcn Primitive */}
         <div className="space-y-2">
-          <Progress value={progress} className="h-1.5 w-full">
-            <ProgressTrack className="h-1.5 bg-white/5 border border-white/5 overflow-hidden">
-              <ProgressIndicator className="bg-gradient-to-r from-primary/60 via-primary to-primary shadow-[0_0_20px_rgba(34,197,94,0.6)]" />
-            </ProgressTrack>
-          </Progress>
+          <Progress
+            value={hasKnownTotal ? progress : null}
+            aria-label="Log ingestion progress"
+            className="w-full"
+            trackClassName="h-1.5 bg-white/5 border border-white/5 overflow-hidden"
+            indicatorClassName="bg-gradient-to-r from-primary/60 via-primary to-primary shadow-[0_0_20px_rgba(34,197,94,0.6)]"
+          />
 
           <div className="flex justify-between items-center text-xs font-bold uppercase tracking-widest text-text-muted px-0.5">
             <span className="flex items-center gap-2">
-              <span className="size-1 rounded-full bg-primary animate-pulse" />
+              <span aria-hidden="true" className="size-1 rounded-full bg-primary animate-pulse" />
               {job ? `${progress}% Complete` : "Loading..."}
             </span>
             <span className="animate-pulse flex items-center gap-2">
               Mining Patterns{" "}
-              <span className="size-1 rounded-full bg-primary animate-pulse delay-75" />
+              <span
+                aria-hidden="true"
+                className="size-1 rounded-full bg-primary animate-pulse delay-75"
+              />
             </span>
           </div>
         </div>
@@ -74,7 +110,7 @@ export function IngestionOverlay({ job, className }: IngestionOverlayProps) {
         <span className="px-2 py-0.5 rounded border border-border/30 bg-bg-surface/30">
           {job ? `JOB_${job.id}` : "JOB_PENDING"}
         </span>
-        <span className="size-1 rounded-full bg-border/30" />
+        <span aria-hidden="true" className="size-1 rounded-full bg-border/30" />
         <span className="uppercase tracking-widest">{job?.workspace_id ?? "WS_SYSTEM"}</span>
       </div>
     </div>

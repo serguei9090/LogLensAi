@@ -16,6 +16,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { AlertBanner, StatusRegion } from "@/components/ui/status-region";
 import { Textarea } from "@/components/ui/textarea";
 import { callSidecar } from "@/lib/hooks/useSidecarBridge";
 import { cn } from "@/lib/utils";
@@ -121,17 +122,24 @@ export function AddColumnModal({ open, onOpenChange, onSave }: AddColumnModalPro
   const renderPreviewContent = () => {
     if (isFetchingSamples) {
       return (
-        <div className="flex items-center justify-center gap-2 py-8 text-text-muted text-sm">
-          <Loader2 className="size-4 animate-spin" />
+        <StatusRegion
+          variant="unstyled"
+          className="flex items-center justify-center gap-2 py-8 text-text-muted text-sm"
+        >
+          <Loader2 className="size-4 animate-spin" aria-hidden="true" />
           Loading samples…
-        </div>
+        </StatusRegion>
       );
     }
     if (samples.length === 0) {
       return (
-        <p className="text-center py-8 text-text-muted text-sm">
+        <StatusRegion
+          render={<p />}
+          variant="unstyled"
+          className="text-center py-8 text-text-muted text-sm"
+        >
           No logs available in this workspace.
-        </p>
+        </StatusRegion>
       );
     }
     return (
@@ -174,7 +182,7 @@ export function AddColumnModal({ open, onOpenChange, onSave }: AddColumnModalPro
       <DialogContent className="sm:max-w-2xl w-full bg-bg-surface border-border text-text-primary">
         <DialogHeader>
           <DialogTitle className="text-lg font-bold flex items-center gap-2">
-            <Plus className="size-4 text-primary" />
+            <Plus className="size-4 text-primary" aria-hidden="true" />
             Add Custom Column
           </DialogTitle>
           <DialogDescription className="text-text-muted text-sm">
@@ -251,13 +259,20 @@ export function AddColumnModal({ open, onOpenChange, onSave }: AddColumnModalPro
               value={regex}
               onChange={(e) => setRegex(e.target.value)}
               rows={2}
+              aria-invalid={regexError ? "true" : undefined}
+              aria-describedby={regexError ? "col-regex-error" : undefined}
               className="font-mono text-sm bg-bg-base border-border text-text-primary placeholder:text-text-muted focus-visible:ring-primary/50 resize-none"
             />
             {regexError && (
-              <p className="text-xs text-red-400 flex items-center gap-1">
-                <AlertCircle className="size-3 shrink-0" />
+              <AlertBanner
+                id="col-regex-error"
+                render={<p />}
+                variant="inline"
+                className="text-xs text-red-400 flex items-center gap-1"
+              >
+                <AlertCircle className="size-3 shrink-0" aria-hidden="true" />
                 {regexError}
-              </p>
+              </AlertBanner>
             )}
           </div>
         </div>
@@ -269,19 +284,21 @@ export function AddColumnModal({ open, onOpenChange, onSave }: AddColumnModalPro
               Preview (10 random lines)
             </span>
             {regex && !regexError && (
-              <span
+              <StatusRegion
+                render={<span />}
+                variant="unstyled"
                 className={cn(
                   "text-xs flex items-center gap-1 font-medium",
                   hasMatches ? "text-primary" : "text-text-muted",
                 )}
               >
                 {hasMatches ? (
-                  <CheckCircle2 className="size-3" />
+                  <CheckCircle2 className="size-3" aria-hidden="true" />
                 ) : (
-                  <AlertCircle className="size-3" />
+                  <AlertCircle className="size-3" aria-hidden="true" />
                 )}
                 {matchCount}/{samples.length} matches
-              </span>
+              </StatusRegion>
             )}
           </div>
 
@@ -303,7 +320,7 @@ export function AddColumnModal({ open, onOpenChange, onSave }: AddColumnModalPro
             disabled={!label.trim() || !regex.trim() || !!regexError}
             className="font-semibold disabled:opacity-40"
           >
-            <Plus className="size-4 mr-1.5" />
+            <Plus className="size-4 mr-1.5" aria-hidden="true" />
             Add Column
           </Button>
         </DialogFooter>

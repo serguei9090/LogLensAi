@@ -18,7 +18,9 @@ const SettingsPage = lazy(() =>
   })),
 );
 
+import { LiveAnnouncerProvider } from "@/components/ui/live-announcer";
 import { Toaster } from "@/components/ui/sonner";
+import { StatusRegion } from "@/components/ui/status-region";
 import { useHealthStatus } from "@/lib/hooks/useHealthStatus";
 import { useKeyboardShortcuts } from "@/lib/hooks/useKeyboardShortcuts";
 import { useAiStore } from "@/store/aiStore";
@@ -31,12 +33,13 @@ export type NavTab = "investigation" | "settings" | "dashboard";
 
 function PageLoader() {
   return (
-    <div
+    <StatusRegion
+      variant="unstyled"
       data-testid="page-loader"
       className="flex-1 flex flex-col items-center justify-center min-h-[400px] h-full w-full bg-bg-base/20 backdrop-blur-sm select-none animate-in fade-in duration-500"
     >
       <div className="relative flex flex-col items-center gap-4 p-8 rounded-2xl bg-bg-surface/50 border border-border-muted/50 max-w-sm w-full shadow-2xl">
-        <div className="relative">
+        <div className="relative" aria-hidden="true">
           <div className="absolute -inset-2 bg-primary/20 rounded-full blur-xl animate-pulse" />
           <div className="relative w-10 h-10 border-2 border-primary/20 border-t-primary rounded-full animate-spin" />
         </div>
@@ -47,7 +50,7 @@ function PageLoader() {
           <p className="text-xs text-text-muted">Loading dependencies...</p>
         </div>
       </div>
-    </div>
+    </StatusRegion>
   );
 }
 
@@ -234,12 +237,12 @@ function MainAppShell() {
 
 export default function App() {
   return (
-    <>
+    <LiveAnnouncerProvider>
       <Toaster theme="dark" position="top-center" />
       <SystemDiagnosticConsole />
       <SidecarStartupGateway>
         <MainAppShell />
       </SidecarStartupGateway>
-    </>
+    </LiveAnnouncerProvider>
   );
 }

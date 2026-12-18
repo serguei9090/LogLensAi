@@ -172,6 +172,74 @@ describe("Accessibility static guardrails", () => {
       `Found contrast-reducing opacity modifier on text-text-muted — use full-opacity text-text-muted or placeholder:text-text-muted instead:\n${violations.join("\n")}`,
     ).toEqual([]);
   });
+
+  it("forbids `<Progress` usages that omit `aria-label`, `aria-labelledby`, or `ProgressLabel` (WCAG 4.1.2)", () => {
+    const violations: string[] = [];
+
+    for (const file of files) {
+      const relPath = relative(process.cwd(), file);
+      if (relPath === "src/components/ui/progress.tsx") {
+        continue;
+      }
+      const source = stripComments(readFileSync(file, "utf8"));
+      const progressTagRegex = /<Progress\b/g;
+      for (const match of source.matchAll(progressTagRegex)) {
+        const startIdx = match.index ?? 0;
+        const lineNumber = source.slice(0, startIdx).split("\n").length;
+
+        // Scan forward to find the end of the opening tag, respecting JSX brace expressions
+        let idx = startIdx + match[0].length;
+        let braceDepth = 0;
+        let inString: string | null = null;
+        while (idx < source.length) {
+          const ch = source[idx];
+          if (inString) {
+            if (ch === "\\" && idx + 1 < source.length) {
+              idx += 2;
+              continue;
+            }
+            if (ch === inString) {
+              inString = null;
+            }
+          } else if (ch === '"' || ch === "'" || ch === "`") {
+            inString = ch;
+          } else if (ch === "{") {
+            braceDepth++;
+          } else if (ch === "}") {
+            braceDepth = Math.max(0, braceDepth - 1);
+          } else if (ch === ">" && braceDepth === 0) {
+            break;
+          }
+          idx++;
+        }
+
+        const openingTag = source.slice(startIdx, idx + 1);
+        const hasAriaLabel =
+          /\baria-label\s*=/.test(openingTag) || /\baria-labelledby\s*=/.test(openingTag);
+
+        if (hasAriaLabel) {
+          continue;
+        }
+
+        const isSelfClosing = openingTag.endsWith("/>");
+        let hasProgressLabel = false;
+        if (!isSelfClosing) {
+          const closeIdx = source.indexOf("</Progress>", idx + 1);
+          const body = closeIdx !== -1 ? source.slice(idx + 1, closeIdx) : "";
+          hasProgressLabel = /<ProgressLabel\b/.test(body);
+        }
+
+        if (!hasProgressLabel) {
+          violations.push(`${relPath}:${lineNumber}: <Progress> missing accessible name`);
+        }
+      }
+    }
+
+    expect(
+      violations,
+      `Found unlabeled <Progress> usage(s) — provide aria-label, aria-labelledby, or a <ProgressLabel> child:\n${violations.join("\n")}`,
+    ).toEqual([]);
+  });
 });
 
 function parseThemeHexTokens(cssSource: string): Record<string, string> {
