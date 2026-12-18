@@ -2,8 +2,10 @@ package logstore
 
 import (
 	"encoding/binary"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -346,5 +348,215 @@ func TestDiskLogStore_FilePathSanitizesSourceID(t *testing.T) {
 	want := filepath.Join(dir, "weird_name_1.log")
 	if got != want {
 		t.Fatalf("FilePath = %q, want %q", got, want)
+	}
+}
+
+func TestSourceFileHandle_WriteBatchEmptyAndClosed(t *testing.T) {
+	dir := t.TempDir()
+	store, err := NewDiskLogStore(dir)
+	if err != nil {
+		t.Fatalf("NewDiskLogStore: %v", err)
+	}
+	defer store.CloseAll()
+
+	h, err := store.GetHandle("src-edge")
+	if err != nil {
+		t.Fatalf("GetHandle: %v", err)
+	}
+
+	// Empty batch must return nil, nil without mutating state.
+	ids, err := h.WriteBatch(nil)
+	if err != nil || ids != nil {
+		t.Fatalf("WriteBatch(nil) = (%v, %v), want (nil, nil)", ids, err)
+	}
+	ids, err = h.WriteBatch([]string{})
+	if err != nil || ids != nil {
+		t.Fatalf("WriteBatch([]) = (%v, %v), want (nil, nil)", ids, err)
+	}
+	if h.LineCount() != 0 {
+		t.Fatalf("LineCount after empty batches = %d, want 0", h.LineCount())
+	}
+
+	// Closed handle must return an error without writing to disk.
+	if err := h.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if ids, err := h.WriteBatch([]string{"should-fail"}); err == nil || ids != nil {
+		t.Fatalf("WriteBatch on closed handle = (%v, %v), want (nil, non-nil error)", ids, err)
+	}
+	raw, err := os.ReadFile(store.FilePath("src-edge"))
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	if len(raw) != 0 {
+		t.Fatalf("closed handle wrote %d bytes to log file, want 0", len(raw))
+	}
+}
+
+func TestSourceFileHandle_WriteBatchSizesConsecutiveAndCRLF(t *testing.T) {
+	// Verify batches smaller than, equal to, and larger than hotBufferCap,
+	// including consecutive batches that wrap hotBufferCap and lines with
+	// trailing \r\n, \n, \r, and empty content.
+	scenarios := []struct {
+		name       string
+		batchSizes []int
+	}{
+		{
+			name:       "smaller_than_cap_single",
+			batchSizes: []int{17},
+		},
+		{
+			name:       "smaller_than_cap_wrapping_consecutive",
+			batchSizes: []int{600, 500, 250},
+		},
+		{
+			name:       "equal_to_cap",
+			batchSizes: []int{hotBufferCap},
+		},
+		{
+			name:       "equal_to_cap_after_partial",
+			batchSizes: []int{123, hotBufferCap},
+		},
+		{
+			name:       "larger_than_cap",
+			batchSizes: []int{hotBufferCap + 321},
+		},
+		{
+			name:       "mixed_consecutive_batches",
+			batchSizes: []int{50, hotBufferCap + 200, hotBufferCap, 300, 800},
+		},
+	}
+
+	suffixes := []string{"", "\n", "\r\n", "\r", "\r\n\r\n"}
+
+	for _, sc := range scenarios {
+		t.Run(sc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			store, err := NewDiskLogStore(dir)
+			if err != nil {
+				t.Fatalf("NewDiskLogStore: %v", err)
+			}
+			defer store.CloseAll()
+
+			var (
+				wantLog     strings.Builder
+				wantOffsets = []uint64{0}
+				wantLines   []string
+				totalLines  int64
+			)
+
+			for bIdx, size := range sc.batchSizes {
+				batch := make([]string, size)
+				for i := 0; i < size; i++ {
+					seq := totalLines + int64(i)
+					var trimmed string
+					if seq%11 == 0 {
+						trimmed = ""
+					} else {
+						trimmed = fmt.Sprintf("b%d-line-%d", bIdx, seq)
+					}
+					batch[i] = trimmed + suffixes[int(seq)%len(suffixes)]
+
+					wantLines = append(wantLines, trimmed)
+					wantLog.WriteString(trimmed)
+					wantLog.WriteByte('\n')
+					wantOffsets = append(wantOffsets, uint64(wantLog.Len()))
+				}
+
+				ids, err := store.AppendBatch("src", batch)
+				if err != nil {
+					t.Fatalf("AppendBatch(batch %d, size %d): %v", bIdx, size, err)
+				}
+				if len(ids) != size {
+					t.Fatalf("batch %d returned %d ids, want %d", bIdx, len(ids), size)
+				}
+				for i, id := range ids {
+					wantID := totalLines + int64(i)
+					if id != wantID {
+						t.Fatalf("batch %d ids[%d] = %d, want %d", bIdx, i, id, wantID)
+					}
+				}
+				totalLines += int64(size)
+
+				// Check LineCount and HotBuffer after every batch.
+				h, err := store.GetHandle("src")
+				if err != nil {
+					t.Fatalf("GetHandle: %v", err)
+				}
+				if got := h.LineCount(); got != totalLines {
+					t.Fatalf("after batch %d: LineCount = %d, want %d", bIdx, got, totalLines)
+				}
+
+				hot := h.HotBuffer()
+				wantHotStart := 0
+				if len(wantLines) > hotBufferCap {
+					wantHotStart = len(wantLines) - hotBufferCap
+				}
+				wantHotLen := len(wantLines) - wantHotStart
+				if len(hot) != wantHotLen {
+					t.Fatalf("after batch %d: len(HotBuffer) = %d, want %d", bIdx, len(hot), wantHotLen)
+				}
+				for i, entry := range hot {
+					wantID := int64(wantHotStart + i)
+					wantText := wantLines[wantHotStart+i]
+					if entry.ID != wantID || entry.Text != wantText {
+						t.Fatalf("after batch %d: hot[%d] = %+v, want {ID:%d Text:%q}", bIdx, i, entry, wantID, wantText)
+					}
+				}
+			}
+
+			// Verify exact .log bytes on disk.
+			logBytes, err := os.ReadFile(store.FilePath("src"))
+			if err != nil {
+				t.Fatalf("ReadFile(.log): %v", err)
+			}
+			if string(logBytes) != wantLog.String() {
+				t.Fatalf(".log bytes mismatch: got len=%d, want len=%d", len(logBytes), wantLog.Len())
+			}
+
+			// Verify exact .index uint64 LE offsets on disk.
+			idxBytes, err := os.ReadFile(store.IndexPath("src"))
+			if err != nil {
+				t.Fatalf("ReadFile(.index): %v", err)
+			}
+			if len(idxBytes) != len(wantOffsets)*8 {
+				t.Fatalf(".index size = %d, want %d", len(idxBytes), len(wantOffsets)*8)
+			}
+			for i, wantOff := range wantOffsets {
+				gotOff := binary.LittleEndian.Uint64(idxBytes[i*8 : (i+1)*8])
+				if gotOff != wantOff {
+					t.Fatalf(".index[%d] = %d, want %d", i, gotOff, wantOff)
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkWriteBatch20k(b *testing.B) {
+	const batchSize = 20000
+	chunk := make([]string, batchSize)
+	for i := range chunk {
+		chunk[i] = fmt.Sprintf("2026-12-18T07:51:47Z INFO service=api request_id=%06d msg=\"processed request successfully\"\r\n", i)
+	}
+
+	dir := b.TempDir()
+	store, err := NewDiskLogStore(dir)
+	if err != nil {
+		b.Fatalf("NewDiskLogStore: %v", err)
+	}
+	b.Cleanup(func() {
+		_ = store.CloseAll()
+	})
+
+	// Warm handle open outside timed loop.
+	if _, err := store.GetHandle("bench-src"); err != nil {
+		b.Fatalf("GetHandle: %v", err)
+	}
+
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := store.AppendBatch("bench-src", chunk); err != nil {
+			b.Fatalf("AppendBatch: %v", err)
+		}
 	}
 }

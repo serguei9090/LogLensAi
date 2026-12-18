@@ -118,39 +118,74 @@ func (h *SourceFileHandle) WriteBatch(raws []string) ([]int64, error) {
 		return nil, fmt.Errorf("logstore: handle for %s is closed", h.Path)
 	}
 
-	startID := h.lineCount
-	ids := make([]int64, 0, len(raws))
+	totalBytes := 0
+	for _, raw := range raws {
+		totalBytes += len(raw) + 1
+	}
+
+	logBuf := make([]byte, 0, totalBytes)
+	idxBuf := make([]byte, len(raws)*8)
+	nextOffset := h.offset
 
 	for i, raw := range raws {
 		line := trimTrailingNewline(raw)
-		encoded := []byte(line + "\n")
-
-		if _, err := h.logFile.Write(encoded); err != nil {
-			return nil, fmt.Errorf("logstore: write line to %s: %w", h.Path, err)
-		}
-		h.offset += int64(len(encoded))
-
-		if err := writeUint64LE(h.idxFile, uint64(h.offset)); err != nil {
-			return nil, fmt.Errorf("logstore: write index entry to %s: %w", h.IdxPath, err)
-		}
-
-		id := startID + int64(i)
-		h.pushHot(HotLine{ID: id, Text: line})
-		ids = append(ids, id)
+		logBuf = append(logBuf, line...)
+		logBuf = append(logBuf, '\n')
+		nextOffset += int64(len(line) + 1)
+		binary.LittleEndian.PutUint64(idxBuf[i*8:], uint64(nextOffset))
 	}
 
+	if _, err := h.logFile.Write(logBuf); err != nil {
+		return nil, fmt.Errorf("logstore: write batch to %s: %w", h.Path, err)
+	}
+	h.offset = nextOffset
+
+	if _, err := h.idxFile.Write(idxBuf); err != nil {
+		return nil, fmt.Errorf("logstore: write index batch to %s: %w", h.IdxPath, err)
+	}
+
+	startID := h.lineCount
+	h.pushHotBatch(startID, raws)
 	h.lineCount += int64(len(raws))
+
+	ids := make([]int64, len(raws))
+	for i := range ids {
+		ids[i] = startID + int64(i)
+	}
 	return ids, nil
 }
 
-// pushHot appends to the bounded hot buffer, dropping the oldest entries
-// once hotBufferCap is exceeded. Caller must hold h.mu.
-func (h *SourceFileHandle) pushHot(line HotLine) {
-	h.hotBuffer = append(h.hotBuffer, line)
-	if len(h.hotBuffer) > hotBufferCap {
-		excess := len(h.hotBuffer) - hotBufferCap
+// pushHotBatch updates the bounded hot buffer once for an entire batch,
+// retaining at most the last hotBufferCap entries. Caller must hold h.mu.
+func (h *SourceFileHandle) pushHotBatch(startID int64, raws []string) {
+	if len(raws) >= hotBufferCap {
+		start := len(raws) - hotBufferCap
+		if cap(h.hotBuffer) < hotBufferCap {
+			h.hotBuffer = make([]HotLine, hotBufferCap)
+		} else {
+			h.hotBuffer = h.hotBuffer[:hotBufferCap]
+		}
+		for i := 0; i < hotBufferCap; i++ {
+			idx := start + i
+			h.hotBuffer[i] = HotLine{
+				ID:   startID + int64(idx),
+				Text: trimTrailingNewline(raws[idx]),
+			}
+		}
+		return
+	}
+
+	keep := hotBufferCap - len(raws)
+	if len(h.hotBuffer) > keep {
+		excess := len(h.hotBuffer) - keep
 		copy(h.hotBuffer, h.hotBuffer[excess:])
-		h.hotBuffer = h.hotBuffer[:hotBufferCap]
+		h.hotBuffer = h.hotBuffer[:keep]
+	}
+	for i, raw := range raws {
+		h.hotBuffer = append(h.hotBuffer, HotLine{
+			ID:   startID + int64(i),
+			Text: trimTrailingNewline(raw),
+		})
 	}
 }
 
