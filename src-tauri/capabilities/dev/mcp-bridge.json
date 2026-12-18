@@ -1,0 +1,7 @@
+{
+  "$schema": "../../gen/schemas/desktop-schema.json",
+  "identifier": "mcp-bridge",
+  "description": "enables MCP bridge permissions for opt-in local development debugging",
+  "windows": ["main"],
+  "permissions": ["mcp-bridge:default"]
+}
