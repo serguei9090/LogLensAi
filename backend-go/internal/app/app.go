@@ -10,6 +10,7 @@ import (
 	"log"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"loglensai/backend-go/internal/ai/laya"
@@ -63,6 +64,17 @@ type App struct {
 	LayaManager *laya.RuleManager
 	LayaEngine  laya.Engine
 	LayaModels  *laya.ModelManager
+
+	clustersCreatedAtOnce   sync.Once
+	hasClustersCreatedAt    bool
+	clustersCreatedAtProbes atomic.Int64
+
+	anomalyMu       sync.Mutex
+	anomalyInFlight map[string]bool
+	anomalyClosed   bool
+	anomalyStopCh   chan struct{}
+	anomalyWg       sync.WaitGroup
+	anomalyDetectFn func(workspaceID string) error
 }
 
 // NewApp opens/creates the DuckDB database at dbPath, constructs the
@@ -118,19 +130,21 @@ func NewApp(dbPath string) (*App, error) {
 	_ = database.InitClusterTriageTable()
 
 	a := &App{
-		DB:          database,
-		LogStore:    logStore,
-		FastPath:    fastPath,
-		Shared:      shared,
-		startTime:   time.Now(),
-		dataDir:     dataDir,
-		drainDir:    filepath.Join(dataDir, "drain"),
-		exportDir:   filepath.Join(dataDir, "exports"),
-		miners:      make(map[string]*drain3.Miner),
-		tailers:     make(map[string]*ingestion.FileTailer),
-		LayaManager: layaManager,
-		LayaEngine:  layaEngine,
-		LayaModels:  layaModels,
+		DB:              database,
+		LogStore:        logStore,
+		FastPath:        fastPath,
+		Shared:          shared,
+		startTime:       time.Now(),
+		dataDir:         dataDir,
+		drainDir:        filepath.Join(dataDir, "drain"),
+		exportDir:       filepath.Join(dataDir, "exports"),
+		miners:          make(map[string]*drain3.Miner),
+		tailers:         make(map[string]*ingestion.FileTailer),
+		LayaManager:     layaManager,
+		LayaEngine:      layaEngine,
+		LayaModels:      layaModels,
+		anomalyInFlight: make(map[string]bool),
+		anomalyStopCh:   make(chan struct{}),
 	}
 	a.metaResolver = &metadataConfigResolver{app: a}
 
@@ -199,6 +213,8 @@ func (a *App) Close() error {
 	if a.Cluster != nil {
 		a.Cluster.Stop()
 	}
+
+	a.stopAnomalyDetection()
 
 	a.minersMu.Lock()
 	for key, m := range a.miners {

@@ -12,22 +12,23 @@ import (
 )
 
 type dashboardBucket struct {
-	delta  time.Duration
-	format string
+	delta     time.Duration
+	format    string
+	truncUnit string
 }
 
 var dashboardIntervals = map[string]dashboardBucket{
-	"1 second":   {time.Second, "%Y-%m-%d %H:%M:%S"},
-	"5 seconds":  {5 * time.Second, "%Y-%m-%d %H:%M:%S"},
-	"15 seconds": {15 * time.Second, "%Y-%m-%d %H:%M:%S"},
-	"1 minute":   {time.Minute, "%Y-%m-%d %H:%M"},
-	"5 minutes":  {5 * time.Minute, "%Y-%m-%d %H:%M"},
-	"15 minutes": {15 * time.Minute, "%Y-%m-%d %H:%M"},
-	"1 hour":     {time.Hour, "%Y-%m-%d %H:00"},
-	"4 hours":    {4 * time.Hour, "%Y-%m-%d %H:00"},
-	"12 hours":   {12 * time.Hour, "%Y-%m-%d %H:00"},
-	"1 day":      {24 * time.Hour, "%Y-%m-%d"},
-	"30 days":    {30 * 24 * time.Hour, "%Y-%m"},
+	"1 second":   {time.Second, "%Y-%m-%d %H:%M:%S", "second"},
+	"5 seconds":  {5 * time.Second, "%Y-%m-%d %H:%M:%S", "second"},
+	"15 seconds": {15 * time.Second, "%Y-%m-%d %H:%M:%S", "second"},
+	"1 minute":   {time.Minute, "%Y-%m-%d %H:%M", "minute"},
+	"5 minutes":  {5 * time.Minute, "%Y-%m-%d %H:%M", "minute"},
+	"15 minutes": {15 * time.Minute, "%Y-%m-%d %H:%M", "minute"},
+	"1 hour":     {time.Hour, "%Y-%m-%d %H:00", "hour"},
+	"4 hours":    {4 * time.Hour, "%Y-%m-%d %H:00", "hour"},
+	"12 hours":   {12 * time.Hour, "%Y-%m-%d %H:00", "hour"},
+	"1 day":      {24 * time.Hour, "%Y-%m-%d", "day"},
+	"30 days":    {30 * 24 * time.Hour, "%Y-%m", "month"},
 }
 
 func determineBucketInterval(durationSec float64) string {
@@ -64,22 +65,32 @@ func (a *App) GetDashboardStats(req models.GetDashboardStatsRequest) (any, *mode
 	startTime := derefStr(req.StartTime)
 	endTime := derefStr(req.EndTime)
 
-	if err := a.detectAnomalies(workspaceID); err != nil {
-		log.Printf("[Anomalies] Failed to run anomaly detection on dashboard stats request: %v", err)
-	}
+	a.triggerAnomalyDetectionAsync(workspaceID)
 
 	whereSQL, params, normStart := a.prepareDashboardWhere(workspaceID, sourceID, startTime, endTime, req.ActiveWorkspaceIDs)
-	bucketIntervalStr, bucketFormat, tsMinTime, tsMaxTime := a.getDashboardBucketParams(whereSQL, params)
+	summary := a.fetchDashboardSummary(workspaceID, sourceID, startTime, endTime, req.ActiveWorkspaceIDs, whereSQL, params)
 
-	totalLogs := a.fetchTotalLogs(whereSQL, params)
-	levelCounts := a.fetchLevelCounts(whereSQL, params)
-	totalClusters := a.fetchTotalClusters(whereSQL, params)
-	topClusters := a.fetchTopClusters(whereSQL, params)
-	workspaceCount := a.fetchWorkspaceCount(req.ActiveWorkspaceIDs)
-	timeSeries := a.fetchTimeSeries(bucketIntervalStr, bucketFormat, whereSQL, params, startTime, endTime, tsMinTime, tsMaxTime)
-	topErrorClusters := a.fetchTopErrorClusters(whereSQL, params)
+	var topClusters, topErrorClusters, timeSeries, sourceHeatmap []map[string]any
+	if summary.totalLogs > 0 {
+		topClusters, topErrorClusters = a.fetchDashboardClusters(whereSQL, params)
+		timeSeries, sourceHeatmap = a.fetchTimeSeriesAndHeatmap(
+			summary.bucketIntervalStr, summary.bucketFormat,
+			whereSQL, params,
+			startTime, endTime,
+			summary.tsMinTime, summary.tsMaxTime,
+		)
+	} else {
+		topClusters = []map[string]any{}
+		topErrorClusters = []map[string]any{}
+		sourceHeatmap = []map[string]any{}
+		timeSeries = a.buildDashboardTimeSeries(
+			nil, startTime, endTime,
+			summary.tsMinTime, summary.tsMaxTime,
+			summary.bucketIntervalStr, summary.bucketFormat,
+		)
+	}
+
 	newPatternsCount := a.fetchPatternDrift(startTime, normStart)
-	sourceHeatmap := a.fetchSourceHeatmap(whereSQL, params, bucketFormat)
 	latestInsight := a.fetchLatestInsight(workspaceID)
 
 	a.tailersMu.Lock()
@@ -92,21 +103,21 @@ func (a *App) GetDashboardStats(req models.GetDashboardStatsRequest) (any, *mode
 	a.tailersMu.Unlock()
 
 	return map[string]any{
-		"total_logs":         totalLogs,
-		"total_clusters":     totalClusters,
-		"level_counts":       levelCounts,
+		"total_logs":         summary.totalLogs,
+		"total_clusters":     summary.totalClusters,
+		"level_counts":       summary.levelCounts,
 		"top_clusters":       topClusters,
 		"top_error_clusters": topErrorClusters,
 		"time_series":        timeSeries,
 		"source_heatmap":     sourceHeatmap,
 		"latest_insight":     latestInsight,
 		"new_patterns_count": newPatternsCount,
-		"workspace_count":    workspaceCount,
+		"workspace_count":    summary.workspaceCount,
 		"active_tailers":     activeTailers,
-		"bucket_interval":    bucketIntervalStr,
+		"bucket_interval":    summary.bucketIntervalStr,
 		"time_bounds": map[string]any{
-			"min": tsMinTime,
-			"max": tsMaxTime,
+			"min": summary.tsMinTime,
+			"max": summary.tsMaxTime,
 		},
 	}, nil
 }
@@ -149,15 +160,20 @@ func (a *App) prepareDashboardWhere(workspaceID, sourceID, startTime, endTime st
 	return whereSQL, params, normStart
 }
 
-func (a *App) getDashboardBucketParams(whereSQL string, params []any) (bucketIntervalStr, bucketFormat, tsMin, tsMax string) {
+type dashboardSummary struct {
+	bucketIntervalStr string
+	bucketFormat      string
+	tsMinTime         string
+	tsMaxTime         string
+	totalLogs         int64
+	totalClusters     int64
+	workspaceCount    int64
+	levelCounts       map[string]int64
+}
+
+func resolveDashboardBucketParams(minRaw, maxRaw sql.NullString) (bucketIntervalStr, bucketFormat, tsMin, tsMax string) {
 	bucketIntervalStr = "1 hour"
 	bucketFormat = "%Y-%m-%d %H:00"
-
-	var minRaw, maxRaw sql.NullString
-	if err := a.DB.Conn.QueryRow(`SELECT MIN(l.timestamp), MAX(l.timestamp) FROM logs l`+whereSQL, params...).Scan(&minRaw, &maxRaw); err != nil {
-		log.Printf("[Dashboard] Failed to calculate dynamic time bucket size: %v", err)
-		return
-	}
 	if !minRaw.Valid || !maxRaw.Valid || minRaw.String == "" || maxRaw.String == "" {
 		return
 	}
@@ -178,6 +194,97 @@ func (a *App) getDashboardBucketParams(whereSQL string, params []any) (bucketInt
 		bucketFormat = cfg.format
 	}
 	return
+}
+
+// fetchDashboardSummary consolidates bucket time bounds, total logs, level
+// counts, distinct cluster count, and workspace count into a single pass over
+// logs using GROUPING SETS.
+func (a *App) fetchDashboardSummary(workspaceID, sourceID, startTime, endTime string, activeWorkspaceIDs []string, whereSQL string, params []any) dashboardSummary {
+	out := dashboardSummary{
+		bucketIntervalStr: "1 hour",
+		bucketFormat:      "%Y-%m-%d %H:00",
+		levelCounts:       map[string]int64{},
+	}
+
+	var query string
+	var queryArgs []any
+
+	if workspaceID == "" && sourceID == "" && startTime == "" && endTime == "" {
+		// Unfiltered (or activeWorkspaceIDs-only): whereSQL matches workspace_count's
+		// scope exactly, so no FILTER clauses are needed.
+		query = `
+			SELECT
+				GROUPING(l.level) AS is_total,
+				l.level,
+				COUNT(*) AS cnt,
+				MIN(l.timestamp) AS min_ts,
+				MAX(l.timestamp) AS max_ts,
+				COUNT(DISTINCT l.cluster_id) AS total_clusters,
+				COUNT(DISTINCT l.workspace_id) AS workspace_count
+			FROM logs l` + whereSQL + `
+			GROUP BY GROUPING SETS ((), (l.level))`
+		queryArgs = params
+	} else {
+		filterPred := strings.TrimPrefix(whereSQL, " WHERE ")
+		queryArgs = make([]any, 0, len(params)+len(activeWorkspaceIDs))
+		queryArgs = append(queryArgs, params...)
+
+		wsCountExpr := "COUNT(DISTINCT workspace_id)"
+		if len(activeWorkspaceIDs) > 0 {
+			placeholders := make([]string, len(activeWorkspaceIDs))
+			for i, id := range activeWorkspaceIDs {
+				placeholders[i] = "?"
+				queryArgs = append(queryArgs, id)
+			}
+			wsCountExpr = "COUNT(DISTINCT workspace_id) FILTER (WHERE workspace_id IN (" + strings.Join(placeholders, ", ") + "))"
+		}
+
+		query = `
+			WITH flagged AS (
+				SELECT
+					l.level,
+					l.timestamp,
+					l.cluster_id,
+					l.workspace_id,
+					(` + filterPred + `) AS matched
+				FROM logs l
+			)
+			SELECT
+				GROUPING(level) AS is_total,
+				level,
+				COUNT(*) FILTER (WHERE matched) AS cnt,
+				MIN(timestamp) FILTER (WHERE matched) AS min_ts,
+				MAX(timestamp) FILTER (WHERE matched) AS max_ts,
+				COUNT(DISTINCT cluster_id) FILTER (WHERE matched) AS total_clusters,
+				` + wsCountExpr + ` AS workspace_count
+			FROM flagged
+			GROUP BY GROUPING SETS ((), (level))`
+	}
+
+	rows, err := a.DB.Conn.Query(query, queryArgs...)
+	if err != nil {
+		log.Printf("[Dashboard] Failed to fetch dashboard summary: %v", err)
+		return out
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var isTotal int
+		var level, minRaw, maxRaw sql.NullString
+		var cnt, totalClusters, workspaceCount int64
+		if err := rows.Scan(&isTotal, &level, &cnt, &minRaw, &maxRaw, &totalClusters, &workspaceCount); err != nil {
+			continue
+		}
+		if isTotal == 1 {
+			out.totalLogs = cnt
+			out.totalClusters = totalClusters
+			out.workspaceCount = workspaceCount
+			out.bucketIntervalStr, out.bucketFormat, out.tsMinTime, out.tsMaxTime = resolveDashboardBucketParams(minRaw, maxRaw)
+		} else if cnt > 0 {
+			out.levelCounts[level.String] = cnt
+		}
+	}
+	return out
 }
 
 func parseDashboardTimestamp(ts string) (time.Time, bool) {
@@ -204,70 +311,6 @@ func formatBucketLayout(t time.Time, pattern string) string {
 	return t.Format(layout)
 }
 
-func (a *App) fetchTotalLogs(whereSQL string, params []any) int64 {
-	var n int64
-	_ = a.DB.Conn.QueryRow(`SELECT COUNT(*) FROM logs l`+whereSQL, params...).Scan(&n)
-	return n
-}
-
-func (a *App) fetchLevelCounts(whereSQL string, params []any) map[string]int64 {
-	out := map[string]int64{}
-	rows, err := a.DB.Conn.Query(`SELECT l.level, COUNT(*) FROM logs l`+whereSQL+` GROUP BY l.level`, params...)
-	if err != nil {
-		return out
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var level sql.NullString
-		var count int64
-		if rows.Scan(&level, &count) == nil {
-			out[level.String] = count
-		}
-	}
-	return out
-}
-
-func (a *App) fetchTotalClusters(whereSQL string, params []any) int64 {
-	var n int64
-	_ = a.DB.Conn.QueryRow(`SELECT COUNT(DISTINCT l.cluster_id) FROM logs l`+whereSQL, params...).Scan(&n)
-	return n
-}
-
-func (a *App) runClusterAggQuery(query string, params []any) []map[string]any {
-	out := []map[string]any{}
-	rows, err := a.DB.Conn.Query(query, params...)
-	if err != nil {
-		return out
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var template, clusterID sql.NullString
-		var count int64
-		if rows.Scan(&template, &count, &clusterID) == nil {
-			entry := map[string]any{"template": template.String, "count": count, "cluster_id": clusterID.String}
-			if a.DB != nil && clusterID.Valid && clusterID.String != "" {
-				row := a.DB.Conn.QueryRow(`
-					SELECT category, severity, is_outage, confidence
-					FROM cluster_triage
-					WHERE cluster_id = ?
-					LIMIT 1
-				`, clusterID.String)
-				var cat string
-				var sev, conf float64
-				var isOutage bool
-				if row.Scan(&cat, &sev, &isOutage, &conf) == nil {
-					entry["category"] = cat
-					entry["severity"] = sev
-					entry["is_outage"] = isOutage
-					entry["confidence"] = conf
-				}
-			}
-			out = append(out, entry)
-		}
-	}
-	return out
-}
-
 func appendClusterWhere(whereSQL, extra string) string {
 	if whereSQL == "" {
 		return " WHERE " + extra
@@ -275,45 +318,183 @@ func appendClusterWhere(whereSQL, extra string) string {
 	return whereSQL + " AND " + extra
 }
 
-func (a *App) fetchTopClusters(whereSQL string, params []any) []map[string]any {
-	query := `SELECT COALESCE(c.template, 'Pattern ' || l.cluster_id) as template, COUNT(*) as count, l.cluster_id
-		FROM logs l LEFT JOIN clusters c ON l.workspace_id = c.workspace_id AND l.cluster_id = c.cluster_id` +
-		appendClusterWhere(whereSQL, "l.cluster_id IS NOT NULL") +
-		` GROUP BY template, l.cluster_id ORDER BY count DESC LIMIT 10`
-	return a.runClusterAggQuery(query, params)
+type clusterTriageFields struct {
+	category   string
+	severity   float64
+	isOutage   bool
+	confidence float64
 }
 
-func (a *App) fetchTopErrorClusters(whereSQL string, params []any) []map[string]any {
-	query := `SELECT COALESCE(c.template, 'Pattern ' || l.cluster_id) as template, COUNT(*) as count, l.cluster_id
-		FROM logs l LEFT JOIN clusters c ON l.workspace_id = c.workspace_id AND l.cluster_id = c.cluster_id` +
-		appendClusterWhere(whereSQL, "l.level IN ('ERROR', 'FATAL', 'CRITICAL') AND l.cluster_id IS NOT NULL") +
-		` GROUP BY template, l.cluster_id ORDER BY count DESC LIMIT 5`
-	return a.runClusterAggQuery(query, params)
-}
-
-func (a *App) fetchWorkspaceCount(activeWorkspaceIDs []string) int64 {
-	var n int64
-	if len(activeWorkspaceIDs) > 0 {
-		placeholders := make([]string, len(activeWorkspaceIDs))
-		args := make([]any, len(activeWorkspaceIDs))
-		for i, id := range activeWorkspaceIDs {
-			placeholders[i] = "?"
-			args[i] = id
-		}
-		q := `SELECT COUNT(DISTINCT workspace_id) FROM logs WHERE workspace_id IN (` + strings.Join(placeholders, ", ") + `)`
-		_ = a.DB.Conn.QueryRow(q, args...).Scan(&n)
-	} else {
-		q := `SELECT COUNT(DISTINCT workspace_id) FROM logs`
-		_ = a.DB.Conn.QueryRow(q).Scan(&n)
+func (a *App) fetchClusterTriageBatch(clusterIDs []string) map[string]clusterTriageFields {
+	out := make(map[string]clusterTriageFields, len(clusterIDs))
+	if a.DB == nil || len(clusterIDs) == 0 {
+		return out
 	}
-	return n
+
+	placeholders := make([]string, len(clusterIDs))
+	args := make([]any, len(clusterIDs))
+	for i, id := range clusterIDs {
+		placeholders[i] = "?"
+		args[i] = id
+	}
+
+	rows, err := a.DB.Conn.Query(`
+		SELECT cluster_id, category, severity, is_outage, confidence
+		FROM cluster_triage
+		WHERE cluster_id IN (`+strings.Join(placeholders, ", ")+`)
+	`, args...)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var cid, cat string
+		var sev, conf float64
+		var isOutage bool
+		if rows.Scan(&cid, &cat, &sev, &isOutage, &conf) == nil {
+			if _, exists := out[cid]; !exists {
+				out[cid] = clusterTriageFields{
+					category:   cat,
+					severity:   sev,
+					isOutage:   isOutage,
+					confidence: conf,
+				}
+			}
+		}
+	}
+	return out
+}
+
+// fetchDashboardClusters computes both top clusters (LIMIT 10) and top error
+// clusters (LIMIT 5) in a single pass over logs, joining clusters after
+// aggregation and hydrating cluster_triage metadata in at most one batched query.
+func (a *App) fetchDashboardClusters(whereSQL string, params []any) ([]map[string]any, []map[string]any) {
+	topOut := []map[string]any{}
+	errOut := []map[string]any{}
+
+	query := `
+		WITH agg AS (
+			SELECT
+				l.workspace_id,
+				l.cluster_id,
+				COUNT(*) AS total_count,
+				COUNT(*) FILTER (WHERE l.level IN ('ERROR', 'FATAL', 'CRITICAL')) AS error_count
+			FROM logs l` + appendClusterWhere(whereSQL, "l.cluster_id IS NOT NULL") + `
+			GROUP BY l.workspace_id, l.cluster_id
+		),
+		named AS (
+			SELECT
+				COALESCE(c.template, 'Pattern ' || a.cluster_id) AS template,
+				a.cluster_id,
+				SUM(a.total_count) AS total_count,
+				SUM(a.error_count) AS error_count
+			FROM agg a
+			LEFT JOIN clusters c ON a.workspace_id = c.workspace_id AND a.cluster_id = c.cluster_id
+			GROUP BY template, a.cluster_id
+		),
+		ranked AS (
+			SELECT
+				template,
+				cluster_id,
+				total_count,
+				error_count,
+				ROW_NUMBER() OVER (ORDER BY total_count DESC) AS rn_total,
+				CASE WHEN error_count > 0 THEN ROW_NUMBER() OVER (ORDER BY error_count DESC) ELSE 0 END AS rn_error
+			FROM named
+		)
+		SELECT template, cluster_id, total_count, error_count, rn_total, rn_error
+		FROM ranked
+		WHERE rn_total <= 10 OR (error_count > 0 AND rn_error <= 5)`
+
+	rows, err := a.DB.Conn.Query(query, params...)
+	if err != nil {
+		return topOut, errOut
+	}
+	defer rows.Close()
+
+	type rankedEntry struct {
+		rank      int64
+		template  string
+		clusterID string
+		count     int64
+	}
+	var topRanked, errRanked []rankedEntry
+	seenIDs := map[string]struct{}{}
+	var uniqueIDs []string
+
+	for rows.Next() {
+		var template, clusterID sql.NullString
+		var totalCount, errorCount, rnTotal, rnError int64
+		if rows.Scan(&template, &clusterID, &totalCount, &errorCount, &rnTotal, &rnError) != nil {
+			continue
+		}
+		if clusterID.Valid && clusterID.String != "" {
+			if _, ok := seenIDs[clusterID.String]; !ok {
+				seenIDs[clusterID.String] = struct{}{}
+				uniqueIDs = append(uniqueIDs, clusterID.String)
+			}
+		}
+		if rnTotal <= 10 {
+			topRanked = append(topRanked, rankedEntry{
+				rank:      rnTotal,
+				template:  template.String,
+				clusterID: clusterID.String,
+				count:     totalCount,
+			})
+		}
+		if errorCount > 0 && rnError <= 5 {
+			errRanked = append(errRanked, rankedEntry{
+				rank:      rnError,
+				template:  template.String,
+				clusterID: clusterID.String,
+				count:     errorCount,
+			})
+		}
+	}
+
+	sort.Slice(topRanked, func(i, j int) bool { return topRanked[i].rank < topRanked[j].rank })
+	sort.Slice(errRanked, func(i, j int) bool { return errRanked[i].rank < errRanked[j].rank })
+
+	triageByCluster := a.fetchClusterTriageBatch(uniqueIDs)
+
+	buildEntries := func(items []rankedEntry) []map[string]any {
+		res := make([]map[string]any, 0, len(items))
+		for _, item := range items {
+			entry := map[string]any{
+				"template":   item.template,
+				"count":      item.count,
+				"cluster_id": item.clusterID,
+			}
+			if tr, ok := triageByCluster[item.clusterID]; ok {
+				entry["category"] = tr.category
+				entry["severity"] = tr.severity
+				entry["is_outage"] = tr.isOutage
+				entry["confidence"] = tr.confidence
+			}
+			res = append(res, entry)
+		}
+		return res
+	}
+
+	return buildEntries(topRanked), buildEntries(errRanked)
+}
+
+func (a *App) hasClustersCreatedAtColumn() bool {
+	a.clustersCreatedAtOnce.Do(func() {
+		a.clustersCreatedAtProbes.Add(1)
+		var hasCol int
+		if err := a.DB.Conn.QueryRow(
+			`SELECT count(*) FROM information_schema.columns WHERE table_name = 'clusters' AND column_name = 'created_at'`,
+		).Scan(&hasCol); err == nil && hasCol > 0 {
+			a.hasClustersCreatedAt = true
+		}
+	})
+	return a.hasClustersCreatedAt
 }
 
 func (a *App) fetchPatternDrift(startTime, normStart string) int64 {
-	var hasCol int
-	if err := a.DB.Conn.QueryRow(
-		`SELECT count(*) FROM information_schema.columns WHERE table_name = 'clusters' AND column_name = 'created_at'`,
-	).Scan(&hasCol); err != nil || hasCol == 0 {
+	if !a.hasClustersCreatedAtColumn() {
 		return 0
 	}
 	var n int64
@@ -323,30 +504,6 @@ func (a *App) fetchPatternDrift(startTime, normStart string) int64 {
 		_ = a.DB.Conn.QueryRow(`SELECT COUNT(*) FROM clusters`).Scan(&n)
 	}
 	return n
-}
-
-func (a *App) fetchSourceHeatmap(whereSQL string, params []any, bucketFormat string) []map[string]any {
-	out := []map[string]any{}
-	query := "SELECT strftime('" + bucketFormat + "', TRY_CAST(l.timestamp AS TIMESTAMP)) as bucket, l.source_id, s.name as source_name, COUNT(*) as count " +
-		"FROM logs l LEFT JOIN log_sources s ON l.source_id = s.id" + whereSQL + " GROUP BY bucket, l.source_id, s.name ORDER BY bucket ASC"
-	rows, err := a.DB.Conn.Query(query, params...)
-	if err != nil {
-		return out
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var bucket, sourceID, sourceName sql.NullString
-		var count int64
-		if rows.Scan(&bucket, &sourceID, &sourceName, &count) == nil {
-			out = append(out, map[string]any{
-				"timestamp":   bucket.String,
-				"source_id":   sourceID.String,
-				"source_name": sourceName.String,
-				"count":       count,
-			})
-		}
-	}
-	return out
 }
 
 var thinkTagRE = regexp.MustCompile(`(?s)<think>.*?</think>`)
@@ -378,27 +535,99 @@ type dashboardTSRow struct {
 	count  int64
 }
 
-func (a *App) fetchTimeSeries(bucketIntervalStr, bucketFormat, whereSQL string, params []any, startTime, endTime, tsMinTime, tsMaxTime string) []map[string]any {
-	tsWhere := appendClusterWhere(whereSQL, "l.timestamp IS NOT NULL")
-	query := "SELECT strftime(time_bucket(INTERVAL '" + bucketIntervalStr + "', CAST(l.timestamp AS TIMESTAMP)), '" + bucketFormat + "') as bucket, l.level, COUNT(*) as count " +
-		"FROM logs l " + tsWhere + " GROUP BY bucket, l.level ORDER BY bucket ASC"
+// fetchTimeSeriesAndHeatmap consolidates the time series (time_bucket with
+// non-NULL timestamps) and source heatmap (strftime with TRY_CAST, joined to
+// log_sources after aggregation) into a single filtered pass over logs.
+// Grouping is performed on 8-byte TIMESTAMP values (time_bucket / date_trunc)
+// so strftime only formats the aggregated bucket rows instead of every log row.
+func (a *App) fetchTimeSeriesAndHeatmap(bucketIntervalStr, bucketFormat, whereSQL string, params []any, startTime, endTime, tsMinTime, tsMaxTime string) ([]map[string]any, []map[string]any) {
+	heatmap := []map[string]any{}
+
+	truncUnit := "hour"
+	if cfg, ok := dashboardIntervals[bucketIntervalStr]; ok && cfg.truncUnit != "" {
+		truncUnit = cfg.truncUnit
+	}
+
+	query := `
+		WITH base AS (
+			SELECT
+				TRY_CAST(l.timestamp AS TIMESTAMP) AS parsed_ts,
+				l.level,
+				l.source_id
+			FROM logs l` + whereSQL + `
+		),
+		bucketed AS (
+			SELECT
+				parsed_ts IS NOT NULL AS has_ts,
+				time_bucket(INTERVAL '` + bucketIntervalStr + `', parsed_ts) AS ts_bucket,
+				date_trunc('` + truncUnit + `', parsed_ts) AS hm_bucket,
+				level,
+				source_id
+			FROM base
+		),
+		grouped AS (
+			SELECT
+				GROUPING(has_ts, ts_bucket, level) AS g_ts,
+				has_ts,
+				ts_bucket,
+				level,
+				hm_bucket,
+				source_id,
+				COUNT(*) AS cnt
+			FROM bucketed
+			GROUP BY GROUPING SETS (
+				(has_ts, ts_bucket, level),
+				(hm_bucket, source_id)
+			)
+		)
+		SELECT
+			g.g_ts,
+			g.has_ts,
+			strftime(g.ts_bucket, '` + bucketFormat + `') AS ts_bucket_str,
+			g.level,
+			strftime('` + bucketFormat + `', g.hm_bucket) AS hm_bucket_str,
+			g.source_id,
+			s.name AS source_name,
+			g.cnt
+		FROM grouped g
+		LEFT JOIN log_sources s ON g.g_ts != 0 AND g.source_id = s.id
+		ORDER BY g.g_ts ASC, hm_bucket_str ASC`
 
 	rows, err := a.DB.Conn.Query(query, params...)
 	if err != nil {
-		return []map[string]any{}
+		return []map[string]any{}, heatmap
 	}
 	defer rows.Close()
 
-	var raw []dashboardTSRow
+	var rawTS []dashboardTSRow
 	for rows.Next() {
-		var bucket, level sql.NullString
-		var count int64
-		if rows.Scan(&bucket, &level, &count) == nil {
-			raw = append(raw, dashboardTSRow{bucket: bucket.String, level: level.String, count: count})
+		var gTS int
+		var hasTS sql.NullBool
+		var tsBucket, level, hmBucket, sourceID, sourceName sql.NullString
+		var cnt int64
+		if rows.Scan(&gTS, &hasTS, &tsBucket, &level, &hmBucket, &sourceID, &sourceName, &cnt) != nil {
+			continue
+		}
+		if gTS == 0 {
+			if hasTS.Valid && hasTS.Bool {
+				rawTS = append(rawTS, dashboardTSRow{
+					bucket: tsBucket.String,
+					level:  level.String,
+					count:  cnt,
+				})
+			}
+		} else {
+			heatmap = append(heatmap, map[string]any{
+				"timestamp":   hmBucket.String,
+				"source_id":   sourceID.String,
+				"source_name": sourceName.String,
+				"count":       cnt,
+			})
 		}
 	}
 
-	return a.buildDashboardTimeSeries(raw, startTime, endTime, tsMinTime, tsMaxTime, bucketIntervalStr, bucketFormat)
+	timeSeries := a.buildDashboardTimeSeries(rawTS, startTime, endTime, tsMinTime, tsMaxTime, bucketIntervalStr, bucketFormat)
+	return timeSeries, heatmap
 }
 
 func (a *App) buildDashboardFilledSlots(startTime, endTime, tsMinTime, tsMaxTime, bucketIntervalStr, bucketFormat string) []string {
