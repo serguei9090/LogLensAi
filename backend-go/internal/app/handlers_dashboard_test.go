@@ -1,0 +1,355 @@
+package app
+
+import (
+	"database/sql"
+	"fmt"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"loglensai/backend-go/internal/db"
+	"loglensai/backend-go/internal/models"
+)
+
+func TestGetDashboardStats_FiltersNullTimestampsBucketingAndTriage(t *testing.T) {
+	a := newAIExtraTestApp(t)
+	if a.Cluster != nil {
+		a.Cluster.Stop()
+	}
+
+	// Seed log sources.
+	for _, src := range []struct{ id, ws, name string }{
+		{"src-a", "ws1", "Auth Service"},
+		{"src-b", "ws1", "Billing API"},
+		{"src-c", "ws2", "Other Workspace Source"},
+	} {
+		if _, err := a.DB.Conn.Exec(
+			`INSERT INTO log_sources (id, workspace_id, name, type, path) VALUES (?, ?, ?, 'file', '/tmp/x.log')`,
+			src.id, src.ws, src.name,
+		); err != nil {
+			t.Fatalf("seed source %s: %v", src.id, err)
+		}
+	}
+
+	// Seed clusters and partial cluster_triage (only c-err1 and c-info have triage; c-err2 does not).
+	for _, c := range []struct{ ws, id, tmpl string }{
+		{"ws1", "c-info", "Request handled <*>"},
+		{"ws1", "c-err1", "DB timeout after <*>ms"},
+		{"ws1", "c-err2", "Panic in worker <*>"},
+	} {
+		if _, err := a.DB.Conn.Exec(
+			`INSERT INTO clusters (workspace_id, cluster_id, template, count) VALUES (?, ?, ?, 1)`,
+			c.ws, c.id, c.tmpl,
+		); err != nil {
+			t.Fatalf("seed cluster %s: %v", c.id, err)
+		}
+	}
+	if err := a.DB.UpsertClusterTriage(db.ClusterTriage{
+		WorkspaceID: "ws1",
+		ClusterID:   "c-err1",
+		Template:    "DB timeout after <*>ms",
+		Category:    "database",
+		Severity:    4.5,
+		IsOutage:    true,
+		Confidence:  0.92,
+	}); err != nil {
+		t.Fatalf("seed triage c-err1: %v", err)
+	}
+	if err := a.DB.UpsertClusterTriage(db.ClusterTriage{
+		WorkspaceID: "ws1",
+		ClusterID:   "c-info",
+		Template:    "Request handled <*>",
+		Category:    "application",
+		Severity:    1.0,
+		IsOutage:    false,
+		Confidence:  0.85,
+	}); err != nil {
+		t.Fatalf("seed triage c-info: %v", err)
+	}
+
+	// Seed logs across 2 workspaces.
+	// Span in ws1 is 2 hours (10:00 -> 12:00 = 7200s => determineBucketInterval = "5 minutes", format "%Y-%m-%d %H:%M").
+	// Note 10:07:23 tests the exact bucketing difference:
+	//   - time_series uses time_bucket('5 minutes', ...) -> "2024-01-01 10:05"
+	//   - source_heatmap uses strftime('%Y-%m-%d %H:%M', ...) -> "2024-01-01 10:07"
+	logs := []struct {
+		ws, src, cid, level string
+		ts                  any // string or nil
+	}{
+		{"ws1", "src-a", "c-info", "INFO", "2024-01-01 10:00:00"},
+		{"ws1", "src-a", "c-info", "INFO", "2024-01-01 10:07:23"},
+		{"ws1", "src-a", "c-err1", "ERROR", "2024-01-01 10:07:45"},
+		{"ws1", "src-a", "c-err1", "FATAL", "2024-01-01 12:00:00"},
+		{"ws1", "src-b", "c-err2", "CRITICAL", "2024-01-01 11:00:00"},
+		{"ws1", "src-a", "c-info", "WARN", nil}, // NULL timestamp: excluded from time_series, included in source_heatmap with ""
+		{"ws2", "src-c", "c-other", "ERROR", "2024-01-01 10:30:00"},
+	}
+	for i, l := range logs {
+		if _, err := a.DB.Conn.Exec(
+			`INSERT INTO logs (workspace_id, source_id, cluster_id, timestamp, level, processed) VALUES (?, ?, ?, ?, ?, TRUE)`,
+			l.ws, l.src, l.cid, l.ts, l.level,
+		); err != nil {
+			t.Fatalf("seed log %d: %v", i, err)
+		}
+	}
+
+	// 1. Workspace-filtered query (ws1)
+	res, rpcErr := a.GetDashboardStats(models.GetDashboardStatsRequest{
+		WorkspaceID: strPtr("ws1"),
+	})
+	m := mustMap(t, res, rpcErr)
+
+	if got := m["total_logs"].(int64); got != 6 {
+		t.Errorf("total_logs = %d, want 6", got)
+	}
+	if got := m["total_clusters"].(int64); got != 3 {
+		t.Errorf("total_clusters = %d, want 3", got)
+	}
+	// workspace_count counts across all workspaces when ActiveWorkspaceIDs is empty.
+	if got := m["workspace_count"].(int64); got != 2 {
+		t.Errorf("workspace_count = %d, want 2", got)
+	}
+	if got := m["bucket_interval"].(string); got != "5 minutes" {
+		t.Errorf("bucket_interval = %q, want %q", got, "5 minutes")
+	}
+
+	lc := m["level_counts"].(map[string]int64)
+	if lc["INFO"] != 2 || lc["ERROR"] != 1 || lc["FATAL"] != 1 || lc["CRITICAL"] != 1 || lc["WARN"] != 1 {
+		t.Errorf("unexpected level_counts: %+v", lc)
+	}
+
+	// Verify top_clusters and batched cluster_triage hydration.
+	topClusters := m["top_clusters"].([]map[string]any)
+	if len(topClusters) != 3 {
+		t.Fatalf("len(top_clusters) = %d, want 3", len(topClusters))
+	}
+	byID := map[string]map[string]any{}
+	for _, c := range topClusters {
+		byID[c["cluster_id"].(string)] = c
+	}
+	if byID["c-err1"]["category"] != "database" || byID["c-err1"]["is_outage"] != true || byID["c-err1"]["severity"] != 4.5 {
+		t.Errorf("c-err1 triage mismatch: %+v", byID["c-err1"])
+	}
+	if byID["c-info"]["category"] != "application" || byID["c-info"]["is_outage"] != false {
+		t.Errorf("c-info triage mismatch: %+v", byID["c-info"])
+	}
+	if _, hasCat := byID["c-err2"]["category"]; hasCat {
+		t.Errorf("c-err2 should omit triage fields when no cluster_triage row exists: %+v", byID["c-err2"])
+	}
+
+	// Verify top_error_clusters includes ERROR + FATAL + CRITICAL with triage hydrated.
+	topErr := m["top_error_clusters"].([]map[string]any)
+	if len(topErr) != 2 {
+		t.Fatalf("len(top_error_clusters) = %d, want 2 (%+v)", len(topErr), topErr)
+	}
+	if topErr[0]["cluster_id"] != "c-err1" || topErr[0]["count"].(int64) != 2 || topErr[0]["category"] != "database" {
+		t.Errorf("top_error_clusters[0] = %+v", topErr[0])
+	}
+	if topErr[1]["cluster_id"] != "c-err2" || topErr[1]["count"].(int64) != 1 {
+		t.Errorf("top_error_clusters[1] = %+v", topErr[1])
+	}
+	if _, hasCat := topErr[1]["category"]; hasCat {
+		t.Errorf("top_error_clusters[1] should omit triage fields: %+v", topErr[1])
+	}
+
+	// Verify time_series bucketing (10:07:23 + 10:07:45 -> 10:05) and NULL timestamp exclusion.
+	ts := m["time_series"].([]map[string]any)
+	var found1005 bool
+	var totalWarnInTS int64
+	for _, slot := range ts {
+		if w, ok := slot["WARN"].(int64); ok {
+			totalWarnInTS += w
+		}
+		if slot["timestamp"] == "2024-01-01 10:05" {
+			found1005 = true
+			if slot["INFO"].(int64) != 1 || slot["ERROR"].(int64) != 1 {
+				t.Errorf("slot 10:05 = %+v, want INFO=1 ERROR=1", slot)
+			}
+		}
+	}
+	if !found1005 {
+		t.Errorf("expected time_series slot '2024-01-01 10:05' from time_bucket('5 minutes', ...)")
+	}
+	if totalWarnInTS != 0 {
+		t.Errorf("NULL-timestamp WARN log should be excluded from time_series, got WARN=%d", totalWarnInTS)
+	}
+
+	// Verify source_heatmap bucketing (10:07:23 + 10:07:45 -> 10:07), log_sources join, and NULL timestamp inclusion.
+	hm := m["source_heatmap"].([]map[string]any)
+	var found1007, foundNullHM bool
+	for _, item := range hm {
+		if item["timestamp"] == "2024-01-01 10:07" && item["source_id"] == "src-a" {
+			found1007 = true
+			if item["source_name"] != "Auth Service" || item["count"].(int64) != 2 {
+				t.Errorf("heatmap 10:07/src-a = %+v, want source_name='Auth Service' count=2", item)
+			}
+		}
+		if item["timestamp"] == "" && item["source_id"] == "src-a" {
+			foundNullHM = true
+			if item["source_name"] != "Auth Service" || item["count"].(int64) != 1 {
+				t.Errorf("heatmap null-ts/src-a = %+v, want count=1", item)
+			}
+		}
+	}
+	if !found1007 {
+		t.Errorf("expected source_heatmap bucket '2024-01-01 10:07' from strftime, got %+v", hm)
+	}
+	if !foundNullHM {
+		t.Errorf("expected source_heatmap to include NULL-timestamp row with timestamp='', got %+v", hm)
+	}
+
+	// 2. Source + Time-range + ActiveWorkspaceIDs filter.
+	resFiltered, rpcErr := a.GetDashboardStats(models.GetDashboardStatsRequest{
+		WorkspaceID:        strPtr("ws1"),
+		SourceID:           strPtr("src-a"),
+		StartTime:          strPtr("2024-01-01 10:05:00"),
+		EndTime:            strPtr("2024-01-01 10:10:00"),
+		ActiveWorkspaceIDs: []string{"ws1"},
+	})
+	mf := mustMap(t, resFiltered, rpcErr)
+	if got := mf["total_logs"].(int64); got != 2 {
+		t.Errorf("filtered total_logs = %d, want 2", got)
+	}
+	if got := mf["workspace_count"].(int64); got != 1 {
+		t.Errorf("filtered workspace_count (active=[ws1]) = %d, want 1", got)
+	}
+}
+
+func TestGetDashboardStats_DoesNotBlockOnAnomalyDetection(t *testing.T) {
+	a := newAIExtraTestApp(t)
+	if a.Cluster != nil {
+		a.Cluster.Stop()
+	}
+
+	started := make(chan struct{}, 4)
+	release := make(chan struct{})
+	var calls atomic.Int32
+
+	a.anomalyMu.Lock()
+	a.anomalyDetectFn = func(workspaceID string) error {
+		calls.Add(1)
+		started <- struct{}{}
+		<-release
+		return nil
+	}
+	a.anomalyMu.Unlock()
+
+	ws := "ws-async"
+	// Trigger two concurrent GetDashboardStats calls while detectAnomalies is blocked.
+	start := time.Now()
+	if _, rpcErr := a.GetDashboardStats(models.GetDashboardStatsRequest{WorkspaceID: &ws}); rpcErr != nil {
+		t.Fatalf("first GetDashboardStats: %+v", rpcErr)
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("GetDashboardStats blocked for %v while detectAnomalies was paused", elapsed)
+	}
+
+	// Wait until the first background goroutine has entered anomalyDetectFn.
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("expected async anomaly detection goroutine to start")
+	}
+
+	// A second call for the same workspace while in-flight must deduplicate and not spawn another run.
+	if _, rpcErr := a.GetDashboardStats(models.GetDashboardStatsRequest{WorkspaceID: &ws}); rpcErr != nil {
+		t.Fatalf("second GetDashboardStats: %+v", rpcErr)
+	}
+
+	close(release)
+	a.stopAnomalyDetection()
+
+	if got := calls.Load(); got != 1 {
+		t.Errorf("expected concurrent triggers for same workspace to deduplicate to 1 run, got %d", got)
+	}
+}
+
+func TestGetDashboardStats_CachesClustersCreatedAtSchemaProbe(t *testing.T) {
+	a := newAIExtraTestApp(t)
+	if a.Cluster != nil {
+		a.Cluster.Stop()
+	}
+
+	ws := "ws-schema-cache"
+	if _, rpcErr := a.GetDashboardStats(models.GetDashboardStatsRequest{WorkspaceID: &ws}); rpcErr != nil {
+		t.Fatalf("first GetDashboardStats: %+v", rpcErr)
+	}
+	if probes := a.clustersCreatedAtProbes.Load(); probes != 1 {
+		t.Fatalf("expected 1 information_schema probe after first call, got %d", probes)
+	}
+
+	// Even if a column is added later, the cached schema check must NOT re-query information_schema.columns.
+	if _, err := a.DB.Conn.Exec(`ALTER TABLE clusters ADD COLUMN created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP`); err != nil {
+		t.Fatalf("alter clusters: %v", err)
+	}
+	if _, err := a.DB.Conn.Exec(`INSERT INTO clusters (workspace_id, cluster_id, template, count) VALUES ('ws-schema-cache', 'c1', 'tmpl', 1)`); err != nil {
+		t.Fatalf("insert cluster: %v", err)
+	}
+
+	res, rpcErr := a.GetDashboardStats(models.GetDashboardStatsRequest{WorkspaceID: &ws})
+	m := mustMap(t, res, rpcErr)
+
+	if probes := a.clustersCreatedAtProbes.Load(); probes != 1 {
+		t.Errorf("expected information_schema probe count to remain 1, got %d", probes)
+	}
+	if got := m["new_patterns_count"].(int64); got != 0 {
+		t.Errorf("expected cached false schema check to keep new_patterns_count=0, got %d", got)
+	}
+}
+
+func TestDetectAnomalies_ConcurrentWithClusteringBatchWrites(t *testing.T) {
+	a := newAIExtraTestApp(t)
+	if a.Cluster != nil {
+		a.Cluster.Stop()
+	}
+
+	// Seed logs to update and scan.
+	for i := 0; i < 20; i++ {
+		if _, err := a.DB.Conn.Exec(
+			`INSERT INTO logs (workspace_id, source_id, cluster_id, timestamp, level, processed) VALUES (?, 'src1', 'c1', ?, 'INFO', FALSE)`,
+			"ws-conc", fmt.Sprintf("2024-01-02 11:%02d:00", i),
+		); err != nil {
+			t.Fatalf("seed log %d: %v", i, err)
+		}
+	}
+
+	rows, err := a.DB.SelectUnprocessedLogs(20)
+	if err != nil {
+		t.Fatalf("SelectUnprocessedLogs: %v", err)
+	}
+	updates := make([]db.LogUpdate, 0, len(rows))
+	for _, r := range rows {
+		updates = append(updates, db.LogUpdate{
+			LogID:      r.ID,
+			Timestamp:  sql.NullString{String: "2024-01-02 11:30:00", Valid: true},
+			Level:      sql.NullString{String: "INFO", Valid: true},
+			FacetsJSON: "{}",
+			ClusterID:  sql.NullString{String: "c1", Valid: true},
+		})
+	}
+	increments := []db.ClusterIncrement{{WorkspaceID: "ws-conc", ClusterID: "c1", Template: "tmpl", Count: len(updates)}}
+
+	var wg sync.WaitGroup
+	errCh := make(chan error, 2)
+
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		if err := a.DB.ApplyClusteringBatch(updates, increments); err != nil {
+			errCh <- fmt.Errorf("ApplyClusteringBatch: %w", err)
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		if err := a.detectAnomalies("ws-conc"); err != nil {
+			errCh <- fmt.Errorf("detectAnomalies: %w", err)
+		}
+	}()
+	wg.Wait()
+	close(errCh)
+
+	for err := range errCh {
+		t.Error(err)
+	}
+}

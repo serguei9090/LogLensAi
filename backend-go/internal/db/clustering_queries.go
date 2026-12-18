@@ -117,6 +117,9 @@ func (d *DB) ApplyClusteringBatch(updates []LogUpdate, increments []ClusterIncre
 		return nil
 	}
 
+	d.WriteMu.Lock()
+	defer d.WriteMu.Unlock()
+
 	tx, err := d.Conn.Begin()
 	if err != nil {
 		return fmt.Errorf("clustering: begin tx: %w", err)

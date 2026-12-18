@@ -54,6 +54,94 @@ func anomalyThrottleKey(a *App, workspaceID string) string {
 	return fmt.Sprintf("%p|%s", a, workspaceID)
 }
 
+// triggerAnomalyDetectionAsync launches anomaly detection in a throttled,
+// non-overlapping background goroutine per workspace so dashboard reads never
+// block on anomaly scans.
+func (a *App) triggerAnomalyDetectionAsync(workspaceID string) {
+	if a == nil || a.DB == nil {
+		return
+	}
+
+	key := anomalyThrottleKey(a, workspaceID)
+	anomalyThrottleMu.Lock()
+	if last, ok := anomalyLastRun[key]; ok && time.Since(last) < 10*time.Second {
+		anomalyThrottleMu.Unlock()
+		return
+	}
+	anomalyThrottleMu.Unlock()
+
+	a.anomalyMu.Lock()
+	if a.anomalyClosed {
+		a.anomalyMu.Unlock()
+		return
+	}
+	if a.anomalyInFlight == nil {
+		a.anomalyInFlight = make(map[string]bool)
+	}
+	if a.anomalyInFlight[workspaceID] {
+		a.anomalyMu.Unlock()
+		return
+	}
+	a.anomalyInFlight[workspaceID] = true
+	stopCh := a.anomalyStopCh
+	detectFn := a.anomalyDetectFn
+	a.anomalyWg.Add(1)
+	a.anomalyMu.Unlock()
+
+	if detectFn == nil {
+		detectFn = a.detectAnomalies
+	}
+
+	go func() {
+		defer func() {
+			a.anomalyMu.Lock()
+			delete(a.anomalyInFlight, workspaceID)
+			a.anomalyMu.Unlock()
+			a.anomalyWg.Done()
+		}()
+
+		if stopCh != nil {
+			select {
+			case <-stopCh:
+				return
+			default:
+			}
+		}
+
+		if err := detectFn(workspaceID); err != nil {
+			log.Printf("[Anomalies] Failed to run async anomaly detection for workspace %q: %v", workspaceID, err)
+		}
+	}()
+}
+
+// stopAnomalyDetection prevents new background anomaly goroutines from starting
+// and waits for all in-flight goroutines to finish before DB teardown.
+func (a *App) stopAnomalyDetection() {
+	if a == nil {
+		return
+	}
+	a.anomalyMu.Lock()
+	if !a.anomalyClosed {
+		a.anomalyClosed = true
+		if a.anomalyStopCh != nil {
+			close(a.anomalyStopCh)
+		}
+	}
+	a.anomalyMu.Unlock()
+
+	a.anomalyWg.Wait()
+}
+
+func (a *App) anomalyStopping() bool {
+	if a == nil {
+		return false
+	}
+	a.anomalyMu.Lock()
+	closed := a.anomalyClosed
+	a.anomalyMu.Unlock()
+	return closed
+}
+
 func (a *App) detectAnomalies(workspaceID string) error {
 	key := anomalyThrottleKey(a, workspaceID)
 	anomalyThrottleMu.Lock()
@@ -63,6 +151,10 @@ func (a *App) detectAnomalies(workspaceID string) error {
 	}
 	anomalyLastRun[key] = time.Now()
 	anomalyThrottleMu.Unlock()
+
+	if a.anomalyStopping() {
+		return nil
+	}
 
 	conn := a.DB.Conn
 
@@ -88,16 +180,28 @@ func (a *App) detectAnomalies(workspaceID string) error {
 	dayAgoBucket := dayAgoStr[:13]
 	tenMinsAgoBucket := tenMinsAgoStr[:13]
 
-	// Heal hourly_cluster_counts for the last 24h
-	if _, err := conn.Exec(`
+	if a.anomalyStopping() {
+		return nil
+	}
+
+	// Heal hourly_cluster_counts for the last 24h; serialize with clustering
+	// batch writes via DB.WriteMu to avoid DuckDB write-write conflicts.
+	a.DB.WriteMu.Lock()
+	_, healErr := conn.Exec(`
 		INSERT INTO hourly_cluster_counts (workspace_id, cluster_id, hour_bucket, count)
 		SELECT workspace_id, cluster_id, SUBSTRING(REPLACE(timestamp, 'T', ' '), 1, 13) as hr, count(*)
 		FROM logs
 		WHERE timestamp >= ? AND cluster_id IS NOT NULL
 		GROUP BY workspace_id, cluster_id, hr
 		ON CONFLICT (workspace_id, cluster_id, hour_bucket) DO UPDATE SET count = excluded.count
-	`, dayAgoStr); err != nil {
-		return fmt.Errorf("app: healing hourly_cluster_counts: %w", err)
+	`, dayAgoStr)
+	a.DB.WriteMu.Unlock()
+	if healErr != nil {
+		return fmt.Errorf("app: healing hourly_cluster_counts: %w", healErr)
+	}
+
+	if a.anomalyStopping() {
+		return nil
 	}
 
 	baselineQuery := `
@@ -137,6 +241,10 @@ func (a *App) detectAnomalies(workspaceID string) error {
 	}
 	brows.Close()
 
+	if a.anomalyStopping() {
+		return nil
+	}
+
 	currentQuery := `
 		SELECT workspace_id, cluster_id, CAST(count(*) AS FLOAT) * 6.0 as current_rate
 		FROM logs
@@ -154,6 +262,11 @@ func (a *App) detectAnomalies(workspaceID string) error {
 	}
 	defer crows.Close()
 
+	type detectedAnomaly struct {
+		ws, cid string
+		z, r, m float64
+	}
+	var toPersist []detectedAnomaly
 	for crows.Next() {
 		var ws, cid sql.NullString
 		var rate sql.NullFloat64
@@ -169,13 +282,23 @@ func (a *App) detectAnomalies(workspaceID string) error {
 		z := (r - baseline.mean) / baseline.stddev
 		if z > 3.0 && r > 5.0 {
 			log.Printf("[Anomalies] workspace=%s cluster=%s z=%.2f rate=%.1f mean=%.1f", ws.String, cid.String, z, r, baseline.mean)
+			toPersist = append(toPersist, detectedAnomaly{
+				ws: ws.String, cid: cid.String, z: z, r: r, m: baseline.mean,
+			})
+		}
+	}
+
+	if len(toPersist) > 0 && !a.anomalyStopping() {
+		a.DB.WriteMu.Lock()
+		for _, item := range toPersist {
 			if _, err := conn.Exec(
 				`INSERT INTO anomalies (workspace_id, cluster_id, timestamp, z_score, current_rate, mean_rate) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
-				ws.String, cid.String, nowStr, z, r, baseline.mean,
+				item.ws, item.cid, nowStr, item.z, item.r, item.m,
 			); err != nil {
 				log.Printf("[Anomalies] failed to persist anomaly: %v", err)
 			}
 		}
+		a.DB.WriteMu.Unlock()
 	}
 
 	return nil

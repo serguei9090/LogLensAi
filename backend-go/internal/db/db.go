@@ -14,6 +14,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sync"
 
 	// Registers the "duckdb" database/sql driver.
 	_ "github.com/marcboeker/go-duckdb"
@@ -29,6 +30,11 @@ const MemoryDB = ":memory:"
 type DB struct {
 	Conn *sql.DB
 	Path string
+
+	// WriteMu serializes background write transactions that touch shared
+	// aggregate tables (such as hourly_cluster_counts from clustering batches
+	// and async anomaly detection) to prevent DuckDB write-write conflicts.
+	WriteMu sync.Mutex
 }
 
 // Open creates/opens the DuckDB database at path, runs schema setup,
