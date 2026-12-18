@@ -488,6 +488,16 @@ func sanitizeFacetKey(key string) string {
 	return b.String()
 }
 
+// maxFacetBatchSize bounds the number of facet keys aggregated per GROUPING SETS
+// query so GROUPING_ID stays comfortably below DuckDB's 64-bit bitmask limit.
+const maxFacetBatchSize = 60
+
+type facetKeySpec struct {
+	origKey string
+	safeKey string
+	isLevel bool
+}
+
 // GetMetadataFacets implements the get_metadata_facets RPC method, mirroring
 // api.py's App.method_get_metadata_facets / db.py's
 // LogDatabase._get_facet_aggregations (top-10-by-count values per facet
@@ -495,57 +505,132 @@ func sanitizeFacetKey(key string) string {
 func (a *App) GetMetadataFacets(req models.GetMetadataFacetsRequest) (any, *models.RPCError) {
 	results := make(map[string]any)
 
-	for _, key := range a.facetKeys(req.WorkspaceID) {
-		var queryField string
-		params := []any{req.WorkspaceID}
-		whereClauses := []string{"workspace_id = ?"}
-
+	rawKeys := a.facetKeys(req.WorkspaceID)
+	specs := make([]facetKeySpec, 0, len(rawKeys))
+	for _, key := range rawKeys {
 		if key == "level" {
-			queryField = "level"
-			whereClauses = append(whereClauses, "level IS NOT NULL")
-		} else {
-			safe := sanitizeFacetKey(key)
-			queryField = fmt.Sprintf(`json_extract_string(facets, '$."%s"')`, safe)
-			whereClauses = append(whereClauses, queryField+" IS NOT NULL")
-		}
-
-		if len(req.SourceIDs) > 0 {
-			placeholders := make([]string, len(req.SourceIDs))
-			for i, id := range req.SourceIDs {
-				placeholders[i] = "?"
-				params = append(params, id)
-			}
-			whereClauses = append(whereClauses, "source_id IN ("+strings.Join(placeholders, ",")+")")
-		}
-
-		q := fmt.Sprintf(
-			`SELECT %s as val, count(*) as cnt FROM logs WHERE %s GROUP BY val ORDER BY cnt DESC LIMIT 10`,
-			queryField, strings.Join(whereClauses, " AND "),
-		)
-		rows, err := a.DB.Conn.Query(q, params...)
-		if err != nil {
+			specs = append(specs, facetKeySpec{origKey: key, isLevel: true})
 			continue
 		}
-
-		var entries []map[string]any
-		for rows.Next() {
-			var val any
-			var cnt int64
-			if rows.Scan(&val, &cnt) == nil {
-				entries = append(entries, map[string]any{
-					"value": fmt.Sprintf("%v", normalizeSQLValue(val)),
-					"count": cnt,
-				})
-			}
+		safe := sanitizeFacetKey(key)
+		if safe == "" {
+			continue
 		}
-		rows.Close()
+		specs = append(specs, facetKeySpec{origKey: key, safeKey: safe})
+	}
+	if len(specs) == 0 {
+		return results, nil
+	}
 
-		if len(entries) > 0 {
-			results[key] = entries
+	params := []any{req.WorkspaceID}
+	whereClauses := []string{"workspace_id = ?"}
+	if len(req.SourceIDs) > 0 {
+		placeholders := make([]string, len(req.SourceIDs))
+		for i, id := range req.SourceIDs {
+			placeholders[i] = "?"
+			params = append(params, id)
 		}
+		whereClauses = append(whereClauses, "source_id IN ("+strings.Join(placeholders, ",")+")")
+	}
+	whereSQL := strings.Join(whereClauses, " AND ")
+
+	for start := 0; start < len(specs); start += maxFacetBatchSize {
+		end := start + maxFacetBatchSize
+		if end > len(specs) {
+			end = len(specs)
+		}
+		a.queryMetadataFacetsBatch(specs[start:end], whereSQL, params, results)
 	}
 
 	return results, nil
+}
+
+func (a *App) queryMetadataFacetsBatch(batch []facetKeySpec, whereSQL string, params []any, results map[string]any) {
+	if len(batch) == 0 {
+		return
+	}
+
+	var jsonPaths []string
+	hasLevel := false
+	extractedCols := make([]string, len(batch))
+	aliases := make([]string, len(batch))
+	groupingSets := make([]string, len(batch))
+	gidToKey := make(map[int64]string, len(batch))
+
+	allBits := (uint64(1) << len(batch)) - 1
+	for i, spec := range batch {
+		alias := fmt.Sprintf("k%d", i)
+		aliases[i] = alias
+		groupingSets[i] = "(" + alias + ")"
+		gid := int64(allBits ^ (uint64(1) << (len(batch) - 1 - i)))
+		gidToKey[gid] = spec.origKey
+
+		if spec.isLevel {
+			hasLevel = true
+			extractedCols[i] = "level AS " + alias
+		} else {
+			jsonPaths = append(jsonPaths, fmt.Sprintf(`'$."%s"'`, spec.safeKey))
+			extractedCols[i] = fmt.Sprintf("j[%d] AS %s", len(jsonPaths), alias)
+		}
+	}
+
+	var cteSQL string
+	if len(jsonPaths) > 0 {
+		rawCols := fmt.Sprintf("json_extract_string(facets, [%s]) AS j", strings.Join(jsonPaths, ", "))
+		if hasLevel {
+			rawCols = "level, " + rawCols
+		}
+		cteSQL = fmt.Sprintf(
+			`WITH raw_extract AS (SELECT %s FROM logs WHERE %s), extracted AS (SELECT %s FROM raw_extract)`,
+			rawCols, whereSQL, strings.Join(extractedCols, ", "),
+		)
+	} else {
+		cteSQL = fmt.Sprintf(
+			`WITH extracted AS (SELECT %s FROM logs WHERE %s)`,
+			strings.Join(extractedCols, ", "), whereSQL,
+		)
+	}
+
+	aliasList := strings.Join(aliases, ", ")
+	valExpr := aliases[0]
+	if len(aliases) > 1 {
+		valExpr = fmt.Sprintf("COALESCE(%s)", aliasList)
+	}
+
+	q := fmt.Sprintf(
+		`%s SELECT GROUPING_ID(%s) AS gid, %s AS val, count(*) AS cnt FROM extracted GROUP BY GROUPING SETS (%s) HAVING %s IS NOT NULL QUALIFY row_number() OVER (PARTITION BY gid ORDER BY cnt DESC) <= 10 ORDER BY gid, cnt DESC`,
+		cteSQL, aliasList, valExpr, strings.Join(groupingSets, ", "), valExpr,
+	)
+
+	rows, err := a.DB.Conn.Query(q, params...)
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+
+	grouped := make(map[string][]map[string]any, len(batch))
+	for rows.Next() {
+		var gid int64
+		var val any
+		var cnt int64
+		if rows.Scan(&gid, &val, &cnt) != nil {
+			continue
+		}
+		origKey, ok := gidToKey[gid]
+		if !ok {
+			continue
+		}
+		grouped[origKey] = append(grouped[origKey], map[string]any{
+			"value": fmt.Sprintf("%v", normalizeSQLValue(val)),
+			"count": cnt,
+		})
+	}
+
+	for k, entries := range grouped {
+		if len(entries) > 0 {
+			results[k] = entries
+		}
+	}
 }
 
 // --- get_log_content ---
