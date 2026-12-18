@@ -1,3 +1,4 @@
+import { StatusRegion } from "@/components/ui/status-region";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { Search } from "lucide-react";
@@ -26,7 +27,7 @@ export function SampleViewer({
     <div className="flex-[1.5] flex flex-col min-w-0 bg-black/20">
       <div className="p-4 border-b border-border/20 flex items-center justify-between">
         <span className="text-xs font-bold text-text-muted uppercase tracking-widest flex items-center gap-2">
-          <Search className="size-3" /> Raw Source Samples
+          <Search className="size-3" aria-hidden="true" /> Raw Source Samples
         </span>
         <Tooltip>
           <TooltipTrigger>
@@ -80,9 +81,12 @@ export function SampleViewer({
             );
           })
         ) : (
-          <div className="h-full flex items-center justify-center text-text-muted italic">
+          <StatusRegion
+            variant="unstyled"
+            className="h-full flex items-center justify-center text-text-muted italic"
+          >
             {isLoading ? "Sampling log stream..." : "No samples found."}
-          </div>
+          </StatusRegion>
         )}
       </section>
     </div>
