@@ -3,7 +3,28 @@ import type * as React from "react";
 
 import { cn } from "@/lib/utils";
 
-function Input({ className, type, ...props }: React.ComponentProps<"input">) {
+type InputAccessibleNameProps =
+  | {
+      "aria-label": string;
+      "aria-labelledby"?: string;
+      id?: string;
+    }
+  | {
+      "aria-label"?: string;
+      "aria-labelledby": string;
+      id?: string;
+    }
+  | {
+      "aria-label"?: string;
+      "aria-labelledby"?: string;
+      /** Associates this input with a `<Label htmlFor={id}>` or `<FormField>` (WCAG 4.1.2 / H44). */
+      id: string;
+    };
+
+type InputProps = Omit<React.ComponentProps<"input">, "aria-label" | "aria-labelledby" | "id"> &
+  InputAccessibleNameProps;
+
+function Input({ className, type, ...props }: InputProps) {
   return (
     <InputPrimitive
       type={type}
@@ -17,4 +38,4 @@ function Input({ className, type, ...props }: React.ComponentProps<"input">) {
   );
 }
 
-export { Input };
+export { Input, type InputProps };

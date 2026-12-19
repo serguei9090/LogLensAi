@@ -47,6 +47,7 @@ export function FacetSidebar({ isLoading = false }: Readonly<FacetSidebarProps>)
             <Button
               variant="ghost"
               size="icon"
+              aria-label="Clear Facet Filters"
               onClick={clearFacetFilters}
               className="h-7 w-7 text-text-muted hover:text-primary hover:bg-primary/10 transition-colors"
               title="Clear Facet Filters"
@@ -57,6 +58,7 @@ export function FacetSidebar({ isLoading = false }: Readonly<FacetSidebarProps>)
           <Button
             variant="ghost"
             size="icon"
+            aria-label="Collapse Facets"
             onClick={toggleFacetSidebar}
             className="h-7 w-7 text-text-muted hover:text-primary hover:bg-primary/10 transition-colors"
             title="Collapse Facets"

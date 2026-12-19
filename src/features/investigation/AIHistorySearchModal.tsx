@@ -40,6 +40,7 @@ export function AIHistorySearchModal({ open, onOpenChange }: AIHistorySearchModa
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-text-muted" />
             <Input
               autoFocus
+              aria-label="Search investigations"
               placeholder="Filter by name or keywords..."
               className="bg-bg-surface border-border/40 pl-10 h-11 text-sm focus-visible:ring-primary/20 text-text-primary"
               value={searchQuery}

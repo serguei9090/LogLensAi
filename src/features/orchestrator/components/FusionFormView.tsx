@@ -83,9 +83,11 @@ export function FusionFormView({
                   >
                     <button
                       type="button"
+                      aria-label={`Toggle source ${label}`}
+                      aria-pressed={config.enabled}
                       onClick={() => onToggleSource(config.source_id)}
                       className={cn(
-                        "size-[18px] rounded border flex items-center justify-center transition-all",
+                        "size-[18px] rounded border flex items-center justify-center transition-all focus-ring",
                         config.enabled
                           ? "bg-white border-white text-black"
                           : "bg-transparent border-white/20 text-transparent",
@@ -104,6 +106,7 @@ export function FusionFormView({
                       </p>
                       {config.enabled && templates.length > 0 && (
                         <select
+                          aria-label={`Template for ${label}`}
                           className="mt-1 w-full bg-transparent text-xs text-white/40 focus-ring rounded cursor-pointer hover:text-white/60 transition-colors"
                           onChange={(e) => onApplyTemplate(config.source_id, e.target.value)}
                           defaultValue=""

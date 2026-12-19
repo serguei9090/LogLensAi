@@ -139,6 +139,7 @@ export function CommandPalette({ open, onOpenChange, onNavSelect }: CommandPalet
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-text-muted" />
             <Input
               autoFocus
+              aria-label="Search commands"
               placeholder="Type a command or search..."
               className="bg-transparent border-none focus-visible:ring-0 pl-10 h-12 text-base text-text-primary"
               value={search}

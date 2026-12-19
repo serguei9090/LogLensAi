@@ -345,6 +345,7 @@ export function AIInvestigationSidebar({
           <Button
             variant="ghost"
             size="icon"
+            aria-label="New Investigation"
             className="h-8 w-8 text-text-muted hover:text-primary hover:bg-primary/10"
             onClick={handleNewSession}
             title="New Investigation"
@@ -355,6 +356,7 @@ export function AIInvestigationSidebar({
           <Button
             variant="ghost"
             size="icon"
+            aria-label="Close AI Investigation"
             className="h-8 w-8 rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-hover"
             onClick={() => setSidebarOpen(false)}
           >

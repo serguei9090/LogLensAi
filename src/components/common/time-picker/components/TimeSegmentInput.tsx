@@ -2,7 +2,15 @@ import { ChevronDown, ChevronUp } from "lucide-react";
 import { useRef } from "react";
 import type { TimeSegmentInputProps } from "../types";
 
-export function TimeSegmentInput({ value, max, onChange, onNext }: TimeSegmentInputProps) {
+export function TimeSegmentInput({
+  label,
+  incrementLabel,
+  decrementLabel,
+  value,
+  max,
+  onChange,
+  onNext,
+}: TimeSegmentInputProps) {
   const pendingRef = useRef<string>("");
   const clamp = (v: number) => Math.max(0, Math.min(max, v));
 
@@ -45,6 +53,7 @@ export function TimeSegmentInput({ value, max, onChange, onNext }: TimeSegmentIn
       <button
         type="button"
         tabIndex={-1}
+        aria-label={incrementLabel ?? `Increase ${label.toLowerCase()}`}
         onClick={() => onChange(clamp(value + 1))}
         className="w-7 h-5 flex items-center justify-center text-text-muted hover:text-primary rounded transition-colors"
       >
@@ -53,6 +62,7 @@ export function TimeSegmentInput({ value, max, onChange, onNext }: TimeSegmentIn
       <input
         type="text"
         inputMode="numeric"
+        aria-label={label}
         value={String(value).padStart(2, "0")}
         onFocus={(e) => e.target.select()}
         onKeyDown={handleKeyDown}
@@ -77,6 +87,7 @@ export function TimeSegmentInput({ value, max, onChange, onNext }: TimeSegmentIn
       <button
         type="button"
         tabIndex={-1}
+        aria-label={decrementLabel ?? `Decrease ${label.toLowerCase()}`}
         onClick={() => onChange(clamp(value - 1))}
         className="w-7 h-5 flex items-center justify-center text-text-muted hover:text-primary rounded transition-colors"
       >

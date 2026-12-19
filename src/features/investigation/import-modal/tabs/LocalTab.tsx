@@ -39,6 +39,7 @@ export function LocalTab({
             <Button
               variant="ghost"
               size="icon-sm"
+              aria-label="Clear selected file"
               disabled={isProcessing}
               onClick={() => setLocalPath("")}
               className="text-text-muted hover:text-error transition-colors shrink-0"

@@ -138,6 +138,7 @@ export function DrainSettingsSection({
               </div>
               <input
                 type="range"
+                aria-label="Similarity sensitivity"
                 min="0"
                 max="1"
                 step="0.01"
@@ -230,6 +231,7 @@ export function DrainSettingsSection({
                     >
                       <div className="px-2">
                         <Switch
+                          aria-label={`Toggle mask ${mask.label || idx + 1}`}
                           checked={mask.enabled}
                           onCheckedChange={(val) => {
                             const newMasks = [...settings.drain_masks];
@@ -243,6 +245,7 @@ export function DrainSettingsSection({
                         <div className="col-span-3">
                           <input
                             type="text"
+                            aria-label={`Mask label ${idx + 1}`}
                             value={mask.label}
                             onChange={(e) => {
                               const newMasks = [...settings.drain_masks];
@@ -256,6 +259,7 @@ export function DrainSettingsSection({
                         <div className="col-span-9">
                           <input
                             type="text"
+                            aria-label={`Mask regex pattern for ${mask.label || idx + 1}`}
                             value={mask.pattern}
                             onChange={(e) => {
                               const newMasks = [...settings.drain_masks];
@@ -375,6 +379,7 @@ export function DrainSettingsSection({
                   </p>
                 </div>
                 <Switch
+                  aria-label="Auto-Detect Timestamps"
                   checked={settings.timestamp_auto_detect}
                   onCheckedChange={(checked) => update("timestamp_auto_detect", checked)}
                 />

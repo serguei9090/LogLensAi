@@ -207,6 +207,7 @@ export function FacetExtractionSettings({
                   <td className="px-4 py-3">
                     <input
                       type="text"
+                      aria-label={`Facet name for row ${idx + 1}`}
                       value={rule.name}
                       onChange={(e) => updateRule(idx, { name: e.target.value })}
                       className="w-full bg-transparent border-none focus:ring-0 text-sm font-semibold text-primary h-6"
@@ -216,6 +217,7 @@ export function FacetExtractionSettings({
                   <td className="px-4 py-3">
                     <input
                       type="text"
+                      aria-label={`Regex pattern for ${rule.name || `row ${idx + 1}`}`}
                       value={rule.regex}
                       onChange={(e) => updateRule(idx, { regex: e.target.value })}
                       className="w-full bg-transparent border-none focus:ring-0 text-sm text-text-primary font-mono h-6 placeholder:text-text-muted"
@@ -225,6 +227,7 @@ export function FacetExtractionSettings({
                   <td className="px-4 py-3">
                     <input
                       type="number"
+                      aria-label={`Capturing group for ${rule.name || `row ${idx + 1}`}`}
                       min={1}
                       max={9}
                       value={rule.group}

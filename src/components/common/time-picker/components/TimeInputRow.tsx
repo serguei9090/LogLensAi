@@ -26,14 +26,26 @@ export function TimeInputRow({
         <span className="text-xs font-semibold text-text-secondary">{label}</span>
       </div>
       <div className="flex items-center gap-1">
-        <TimeSegmentInput value={h} max={23} onChange={onH} onNext={() => focusFirst(mRef)} />
+        <TimeSegmentInput
+          label={`${label} hours`}
+          value={h}
+          max={23}
+          onChange={onH}
+          onNext={() => focusFirst(mRef)}
+        />
         <span className="text-text-muted font-bold text-base select-none mb-1">:</span>
         <div ref={mRef}>
-          <TimeSegmentInput value={m} max={59} onChange={onM} onNext={() => focusFirst(sRef)} />
+          <TimeSegmentInput
+            label={`${label} minutes`}
+            value={m}
+            max={59}
+            onChange={onM}
+            onNext={() => focusFirst(sRef)}
+          />
         </div>
         <span className="text-text-muted font-bold text-base select-none mb-1">:</span>
         <div ref={sRef}>
-          <TimeSegmentInput value={s} max={59} onChange={onS} />
+          <TimeSegmentInput label={`${label} seconds`} value={s} max={59} onChange={onS} />
         </div>
       </div>
     </div>

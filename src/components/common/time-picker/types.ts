@@ -11,6 +11,9 @@ export interface TimeRangePickerProps {
 }
 
 export interface TimeSegmentInputProps {
+  readonly label: string;
+  readonly incrementLabel?: string;
+  readonly decrementLabel?: string;
   readonly value: number;
   readonly max: number;
   readonly onChange: (v: number) => void;

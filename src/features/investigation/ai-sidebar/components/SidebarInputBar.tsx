@@ -97,24 +97,27 @@ export function SidebarInputBar({
           <div className="flex items-center gap-2 flex-wrap">
             <TooltipProvider>
               <Tooltip>
-                <TooltipTrigger className="cursor-default">
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-bg-surface border border-border-subtle text-text-primary text-xs font-medium shadow-sm group/tag select-none hover:border-primary/40 transition-colors">
-                    <FileText className="size-3 text-primary shrink-0" />
-                    <span className="text-xs font-semibold tracking-tight">
-                      {selectedLogIds.length} {selectedLogIds.length === 1 ? "log" : "logs"}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onClearSelection();
-                      }}
-                      className="ml-1 p-0.5 rounded hover:bg-white/10 text-text-muted hover:text-text-primary transition-colors cursor-pointer"
-                      title="Remove context"
-                    >
-                      <X className="size-3" />
-                    </button>
-                  </div>
+                <TooltipTrigger
+                  render={
+                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-bg-surface border border-border-subtle text-text-primary text-xs font-medium shadow-sm group/tag select-none hover:border-primary/40 transition-colors cursor-default" />
+                  }
+                >
+                  <FileText className="size-3 text-primary shrink-0" />
+                  <span className="text-xs font-semibold tracking-tight">
+                    {selectedLogIds.length} {selectedLogIds.length === 1 ? "log" : "logs"}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Remove context"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onClearSelection();
+                    }}
+                    className="ml-1 p-0.5 rounded hover:bg-white/10 text-text-muted hover:text-text-primary transition-colors cursor-pointer"
+                    title="Remove context"
+                  >
+                    <X className="size-3" />
+                  </button>
                 </TooltipTrigger>
                 <TooltipContent
                   side="top"
@@ -130,6 +133,7 @@ export function SidebarInputBar({
 
         <Textarea
           ref={textareaRef}
+          aria-label="AI investigation prompt"
           value={inputValue}
           onChange={(e) => {
             const val = e.target.value;
@@ -206,6 +210,7 @@ export function SidebarInputBar({
             <Button
               size="icon"
               type="button"
+              aria-label="Stop generating"
               className="size-7 rounded-lg transition-all shadow-md bg-red-500/20 hover:bg-red-500/30 text-red-400 border border-red-500/30 active:scale-95"
               onClick={onStopStream}
               title="Stop generating"
@@ -216,6 +221,7 @@ export function SidebarInputBar({
             <Button
               size="icon"
               type="button"
+              aria-label="Send message"
               className={cn(
                 "size-7 rounded-lg transition-all shadow-md",
                 inputValue.trim()

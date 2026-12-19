@@ -315,6 +315,7 @@ export function StudioPromptInput({
                   )}
                   <button
                     type="button"
+                    aria-label={`Remove ${scope.name}`}
                     onClick={() => handleRemoveScope(scope.id)}
                     className="ml-0.5 p-0.5 rounded hover:bg-cyan-500/25 text-cyan-400 hover:text-white transition-colors"
                     title={`Remove ${scope.name}`}
@@ -339,6 +340,7 @@ export function StudioPromptInput({
 
           <Textarea
             ref={textareaRef}
+            aria-label="AI Studio prompt"
             value={input}
             onChange={handleInputChange}
             onKeyDown={handleKeyDown}

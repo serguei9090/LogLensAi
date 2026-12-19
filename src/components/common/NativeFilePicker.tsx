@@ -81,6 +81,7 @@ export function NativeFilePicker({
     <div className={cn("flex w-full items-center gap-2", className)}>
       <Input
         type="text"
+        aria-label="File path"
         placeholder={placeholder}
         value={value}
         onChange={(e) => onChange(e.target.value)}

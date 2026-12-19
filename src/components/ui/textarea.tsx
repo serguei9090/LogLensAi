@@ -2,7 +2,31 @@ import type * as React from "react";
 
 import { cn } from "@/lib/utils";
 
-function Textarea({ className, ...props }: React.ComponentProps<"textarea">) {
+type TextareaAccessibleNameProps =
+  | {
+      "aria-label": string;
+      "aria-labelledby"?: string;
+      id?: string;
+    }
+  | {
+      "aria-label"?: string;
+      "aria-labelledby": string;
+      id?: string;
+    }
+  | {
+      "aria-label"?: string;
+      "aria-labelledby"?: string;
+      /** Associates this textarea with a `<Label htmlFor={id}>` or `<FormField>` (WCAG 4.1.2 / H44). */
+      id: string;
+    };
+
+type TextareaProps = Omit<
+  React.ComponentProps<"textarea">,
+  "aria-label" | "aria-labelledby" | "id"
+> &
+  TextareaAccessibleNameProps;
+
+function Textarea({ className, ...props }: TextareaProps) {
   return (
     <textarea
       data-slot="textarea"
@@ -15,4 +39,4 @@ function Textarea({ className, ...props }: React.ComponentProps<"textarea">) {
   );
 }
 
-export { Textarea };
+export { Textarea, type TextareaProps };
