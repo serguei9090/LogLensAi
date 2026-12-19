@@ -21,6 +21,7 @@ export function JsonEditorTab({ jsonText, jsonError, onJsonChange }: Readonly<Js
       </div>
 
       <textarea
+        aria-label="Laya rulebook JSON"
         value={jsonText}
         onChange={(e) => onJsonChange(e.target.value)}
         rows={18}

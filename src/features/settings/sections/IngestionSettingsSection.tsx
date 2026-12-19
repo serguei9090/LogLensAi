@@ -55,6 +55,7 @@ export function IngestionSettingsSection({
               />
             </div>
             <Switch
+              aria-label="Enable Syslog Ingestion"
               checked={settings.ingestion_syslog_enabled}
               onCheckedChange={(checked) => update("ingestion_syslog_enabled", checked)}
             />
@@ -88,6 +89,7 @@ export function IngestionSettingsSection({
               />
             </div>
             <Switch
+              aria-label="Enable HTTP Ingestion API"
               checked={settings.ingestion_http_enabled}
               onCheckedChange={(checked) => update("ingestion_http_enabled", checked)}
             />

@@ -68,7 +68,11 @@ export function OrchestratorPickerView({
                   <span className="block text-xs text-white/40">{layer.desc}</span>
                 </div>
               </div>
-              <Switch checked={layer.checked} onCheckedChange={layer.set} />
+              <Switch
+                aria-label={layer.label}
+                checked={layer.checked}
+                onCheckedChange={layer.set}
+              />
             </div>
           ))}
         </div>
@@ -121,7 +125,11 @@ export function OrchestratorPickerView({
                 <span className="block text-xs text-white/40 truncate">Drain3 Pattern Mining</span>
               </div>
             </div>
-            <Switch checked={!clusteringStatus?.paused} onCheckedChange={onToggleClustering} />
+            <Switch
+              aria-label="Enable Clustering"
+              checked={!clusteringStatus?.paused}
+              onCheckedChange={onToggleClustering}
+            />
           </div>
         </div>
       </div>

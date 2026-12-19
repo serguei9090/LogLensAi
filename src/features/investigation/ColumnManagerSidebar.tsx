@@ -269,6 +269,7 @@ export function ColumnManagerSidebar() {
           <Button
             variant="ghost"
             size="icon"
+            aria-label="Close Column Manager"
             onClick={toggleColumnManager}
             className="h-7 w-7 text-text-muted hover:text-primary hover:bg-primary/10 transition-colors"
             title="Close Column Manager"

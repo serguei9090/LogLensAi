@@ -485,6 +485,7 @@ export function LogDistributionWidget({
           {onClose && (
             <button
               onClick={onClose}
+              aria-label="Close chart"
               className="p-1 rounded-md hover:bg-white/10 text-text-muted transition-colors cursor-pointer"
               title="Close Chart"
               type="button"

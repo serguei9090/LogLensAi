@@ -132,6 +132,7 @@ export function SystemDiagnosticConsole() {
               <Button
                 variant="ghost"
                 size="icon"
+                aria-label="Clear Logs"
                 onClick={clearLogs}
                 title="Clear Logs"
                 className="h-8 w-8 text-text-muted hover:text-red-400 hover:bg-red-400/10 rounded-lg transition-colors"
@@ -141,6 +142,7 @@ export function SystemDiagnosticConsole() {
               <Button
                 variant="ghost"
                 size="icon"
+                aria-label="Close Diagnostic Console"
                 onClick={() => setOpen(false)}
                 className="h-8 w-8 text-text-muted hover:bg-white/5 rounded-lg transition-colors"
               >

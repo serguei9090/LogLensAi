@@ -117,6 +117,7 @@ export function VisualRulesTab({
             <Button
               variant="ghost"
               size="icon-sm"
+              aria-label={`Edit rule ${q.name}`}
               onClick={() => onOpenEditRule(q)}
               className="h-7 w-7 text-text-muted hover:text-primary hover:bg-primary/10 transition-colors p-1 cursor-pointer"
               title="Edit rule"
@@ -126,6 +127,7 @@ export function VisualRulesTab({
             <Button
               variant="ghost"
               size="icon-sm"
+              aria-label={`Delete rule ${q.name}`}
               onClick={() => onDeleteRule(q.name)}
               className="h-7 w-7 text-text-muted hover:text-red-400 hover:bg-red-500/10 transition-colors p-1 cursor-pointer"
               title="Delete rule"

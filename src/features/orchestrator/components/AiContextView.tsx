@@ -1,3 +1,5 @@
+import { FormField } from "@/components/ui/form-field";
+
 interface AiContextViewProps {
   readonly tempContext: string;
   readonly setTempContext: (v: string) => void;
@@ -15,17 +17,21 @@ export function AiContextView({ tempContext, setTempContext, onBack }: AiContext
         ← Back
       </button>
 
-      <div className="flex-1 flex flex-col space-y-3">
-        <p className="text-xs text-white/50 font-medium">
-          Add architecture constraints for AI to know.
-        </p>
-        <textarea
-          value={tempContext}
-          onChange={(e) => setTempContext(e.target.value)}
-          placeholder="Define schemas or domains..."
-          className="w-full min-h-[300px] bg-white/[0.02] border border-white/10 rounded-lg p-4 text-sm text-white/80 focus-ring transition-all placeholder:text-white/20 custom-scrollbar font-mono resize-none"
-        />
-      </div>
+      <FormField
+        label="Add architecture constraints for AI to know."
+        className="flex-1 flex flex-col space-y-3"
+        labelClassName="text-xs text-white/50 font-medium"
+      >
+        {({ id }) => (
+          <textarea
+            id={id}
+            value={tempContext}
+            onChange={(e) => setTempContext(e.target.value)}
+            placeholder="Define schemas or domains..."
+            className="w-full min-h-[300px] bg-white/[0.02] border border-white/10 rounded-lg p-4 text-sm text-white/80 focus-ring transition-all placeholder:text-white/20 custom-scrollbar font-mono resize-none"
+          />
+        )}
+      </FormField>
     </div>
   );
 }

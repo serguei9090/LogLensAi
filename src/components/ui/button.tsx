@@ -42,12 +42,33 @@ const buttonVariants = cva(
   },
 );
 
-function Button({
-  className,
-  variant = "default",
-  size = "default",
-  ...props
-}: ButtonPrimitive.Props & VariantProps<typeof buttonVariants>) {
+type ButtonIconSize = "icon" | "icon-xs" | "icon-sm" | "icon-lg";
+type ButtonTextSize = "default" | "xs" | "sm" | "lg" | "xl";
+
+type ButtonBaseProps = Omit<ButtonPrimitive.Props, "aria-label" | "aria-labelledby"> &
+  Omit<VariantProps<typeof buttonVariants>, "size">;
+
+type ButtonIconAccessibleNameProps =
+  | {
+      "aria-label": string;
+      "aria-labelledby"?: string;
+    }
+  | {
+      "aria-label"?: string;
+      "aria-labelledby": string;
+    };
+
+type ButtonProps =
+  | (ButtonBaseProps & {
+      size?: ButtonTextSize | null;
+      "aria-label"?: string;
+      "aria-labelledby"?: string;
+    })
+  | (ButtonBaseProps & {
+      size: ButtonIconSize;
+    } & ButtonIconAccessibleNameProps);
+
+function Button({ className, variant = "default", size = "default", ...props }: ButtonProps) {
   return (
     <ButtonPrimitive
       data-slot="button"
@@ -57,4 +78,4 @@ function Button({
   );
 }
 
-export { Button, buttonVariants };
+export { Button, buttonVariants, type ButtonProps };

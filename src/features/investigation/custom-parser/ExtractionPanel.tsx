@@ -57,6 +57,7 @@ export function ExtractionPanel({
                   <Button
                     type="button"
                     variant="ghost"
+                    aria-label="Map as Timestamp"
                     onClick={onMapTimestamp}
                     className="p-1.5 hover:bg-primary/20 text-primary rounded-md transition-colors"
                     title="Map as Timestamp"
@@ -66,6 +67,7 @@ export function ExtractionPanel({
                   <Button
                     type="button"
                     variant="ghost"
+                    aria-label="Map as Severity"
                     onClick={onMapLevel}
                     className="p-1.5 hover:bg-blue-500/20 text-blue-400 rounded-md transition-colors"
                     title="Map as Severity"
@@ -75,10 +77,11 @@ export function ExtractionPanel({
                 </div>
               )}
               <Tooltip>
-                <TooltipTrigger>
-                  <div className="p-1 hover:bg-white/5 rounded-md cursor-help text-text-muted hover:text-primary transition-colors">
-                    <Info className="size-4" />
-                  </div>
+                <TooltipTrigger
+                  aria-label="Python regex protocol help"
+                  className="p-1 hover:bg-white/5 rounded-md cursor-help text-text-muted hover:text-primary transition-colors focus-ring"
+                >
+                  <Info className="size-4" />
                 </TooltipTrigger>
                 <TooltipContent
                   side="left"
@@ -165,6 +168,7 @@ export function ExtractionPanel({
           <Button
             variant="outline"
             size="icon"
+            aria-label="Clear regex pattern"
             onClick={onClear}
             className="border-border/40 text-text-muted hover:text-red-400 hover:bg-red-500/10"
           >

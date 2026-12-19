@@ -580,6 +580,7 @@ export function VirtualLogTable({
               <Button
                 variant="ghost"
                 size="sm"
+                aria-label="Clear selection"
                 className="rounded-full h-8 w-8 p-0 text-text-muted hover:text-text-primary hover:bg-white/5"
                 onClick={handleClearSelection}
                 title="Clear Selection"

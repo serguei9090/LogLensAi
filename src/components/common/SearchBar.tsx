@@ -3,12 +3,15 @@ import { useDebounce } from "@/lib/hooks/useDebounce";
 import { Search, X } from "lucide-react";
 import { forwardRef, useEffect, useState } from "react";
 
-interface SearchBarProps {
+export interface SearchBarProps {
   readonly value: string;
   readonly onChange: (value: string) => void;
   readonly placeholder?: string;
   readonly className?: string;
   readonly disabled?: boolean;
+  readonly ariaLabel?: string;
+  readonly ariaLabelledBy?: string;
+  readonly id?: string;
 }
 
 export const SearchBar = forwardRef<HTMLInputElement, SearchBarProps>(
@@ -19,6 +22,9 @@ export const SearchBar = forwardRef<HTMLInputElement, SearchBarProps>(
       placeholder = "Search logs (e.g., level:error AND 'database')...",
       className,
       disabled,
+      ariaLabel,
+      ariaLabelledBy,
+      id,
     },
     ref,
   ) => {
@@ -43,6 +49,11 @@ export const SearchBar = forwardRef<HTMLInputElement, SearchBarProps>(
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-text-muted pointer-events-none" />
         <Input
           ref={ref}
+          {...(id
+            ? { id, "aria-label": ariaLabel, "aria-labelledby": ariaLabelledBy }
+            : ariaLabelledBy
+              ? { "aria-labelledby": ariaLabelledBy, "aria-label": ariaLabel }
+              : { "aria-label": ariaLabel ?? "Search logs" })}
           type="text"
           autoComplete="off"
           placeholder={placeholder}

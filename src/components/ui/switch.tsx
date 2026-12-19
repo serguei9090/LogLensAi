@@ -4,13 +4,29 @@ import { Switch as SwitchPrimitive } from "@base-ui/react/switch";
 
 import { cn } from "@/lib/utils";
 
-function Switch({
-  className,
-  size = "default",
-  ...props
-}: SwitchPrimitive.Root.Props & {
+type SwitchAccessibleNameProps =
+  | {
+      "aria-label": string;
+      "aria-labelledby"?: string;
+      id?: string;
+    }
+  | {
+      "aria-label"?: string;
+      "aria-labelledby": string;
+      id?: string;
+    }
+  | {
+      "aria-label"?: string;
+      "aria-labelledby"?: string;
+      /** Associates this switch with a `<Label htmlFor={id}>` or `<FormField>` (WCAG 4.1.2 / H44). */
+      id: string;
+    };
+
+type SwitchProps = Omit<SwitchPrimitive.Root.Props, "aria-label" | "aria-labelledby" | "id"> & {
   size?: "sm" | "default";
-}) {
+} & SwitchAccessibleNameProps;
+
+function Switch({ className, size = "default", ...props }: SwitchProps) {
   return (
     <SwitchPrimitive.Root
       data-slot="switch"
@@ -36,4 +52,4 @@ function Switch({
   );
 }
 
-export { Switch };
+export { Switch, type SwitchProps };

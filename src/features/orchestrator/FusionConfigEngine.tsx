@@ -296,6 +296,8 @@ export function FusionConfigEngine({
                 <Button
                   variant="ghost"
                   size="icon"
+                  aria-label={`Toggle source ${label}`}
+                  aria-pressed={config.enabled}
                   onClick={() => toggleSource(config.source_id)}
                   className={cn(
                     "size-5 rounded flex-shrink-0 flex items-center justify-center p-0",
@@ -332,6 +334,7 @@ export function FusionConfigEngine({
                 <Button
                   variant="ghost"
                   size="icon"
+                  aria-label={`Configure extraction parser for ${label}`}
                   onClick={() => setActiveParserSource(config.source_id)}
                   className={cn(
                     "p-2.5 rounded-lg border transition-all relative flex-shrink-0",

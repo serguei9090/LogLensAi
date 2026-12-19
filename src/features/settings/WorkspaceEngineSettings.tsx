@@ -296,6 +296,7 @@ export function WorkspaceEngineSettings({
                       className="flex items-center gap-2 bg-zinc-900/50 p-2 rounded-lg border border-zinc-800/50 group"
                     >
                       <Switch
+                        aria-label={`Toggle mask ${mask.label || idx + 1}`}
                         checked={mask.enabled}
                         onCheckedChange={(val) => {
                           const m = [...localSettings.drain_masks];
@@ -306,6 +307,7 @@ export function WorkspaceEngineSettings({
                       />
                       <div className="flex flex-col">
                         <input
+                          aria-label={`Mask label ${idx + 1}`}
                           value={mask.label}
                           onChange={(e) => {
                             const m = [...localSettings.drain_masks];
@@ -322,6 +324,7 @@ export function WorkspaceEngineSettings({
                         )}
                       </div>
                       <input
+                        aria-label={`Mask regex pattern for ${mask.label || idx + 1}`}
                         value={mask.pattern}
                         onChange={(e) => {
                           const m = [...localSettings.drain_masks];
