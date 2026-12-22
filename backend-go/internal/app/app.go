@@ -218,7 +218,12 @@ func (a *App) Close() error {
 
 	a.minersMu.Lock()
 	for key, m := range a.miners {
-		if err := m.SaveToFile(a.drainStatePath(key)); err != nil {
+		path, err := a.drainStatePath(key)
+		if err != nil {
+			log.Printf("[App] Skipping invalid drain state path for %q: %v", key, err)
+			continue
+		}
+		if err := m.SaveToFile(path); err != nil {
 			log.Printf("[App] Failed to save drain state for %s: %v", key, err)
 		}
 	}
