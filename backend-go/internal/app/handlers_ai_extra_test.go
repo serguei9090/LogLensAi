@@ -391,6 +391,144 @@ func TestDetectAnomalies_ThrottlesRepeatedCallsWithinTenSeconds(t *testing.T) {
 	}
 }
 
+func TestDetectAnomalies_SingleWorkspaceHealingLeavesOtherWorkspacesUntouched(t *testing.T) {
+	a := newAIExtraTestApp(t)
+
+	// Seed clustered logs in two workspaces within the 24h window.
+	for i := 0; i < 4; i++ {
+		if _, err := a.DB.Conn.Exec(
+			`INSERT INTO logs (workspace_id, source_id, cluster_id, timestamp, level, processed) VALUES (?, 'src1', 'c1', '2024-01-02 11:30:00', 'INFO', TRUE)`,
+			"ws1",
+		); err != nil {
+			t.Fatalf("seed ws1 log %d: %v", i, err)
+		}
+	}
+	for i := 0; i < 6; i++ {
+		if _, err := a.DB.Conn.Exec(
+			`INSERT INTO logs (workspace_id, source_id, cluster_id, timestamp, level, processed) VALUES (?, 'src2', 'c2', '2024-01-02 11:30:00', 'INFO', TRUE)`,
+			"ws2",
+		); err != nil {
+			t.Fatalf("seed ws2 log %d: %v", i, err)
+		}
+	}
+
+	if err := a.detectAnomalies("ws1"); err != nil {
+		t.Fatalf("detectAnomalies(ws1): %v", err)
+	}
+
+	var ws1Count int
+	if err := a.DB.Conn.QueryRow(
+		`SELECT count FROM hourly_cluster_counts WHERE workspace_id = 'ws1' AND cluster_id = 'c1' AND hour_bucket = '2024-01-02 11'`,
+	).Scan(&ws1Count); err != nil {
+		t.Fatalf("query ws1 hourly_cluster_counts: %v", err)
+	}
+	if ws1Count != 4 {
+		t.Errorf("ws1 healed count = %d, want 4", ws1Count)
+	}
+
+	var ws2Rows int
+	if err := a.DB.Conn.QueryRow(
+		`SELECT COUNT(*) FROM hourly_cluster_counts WHERE workspace_id = 'ws2'`,
+	).Scan(&ws2Rows); err != nil {
+		t.Fatalf("query ws2 hourly_cluster_counts: %v", err)
+	}
+	if ws2Rows != 0 {
+		t.Errorf("expected ws2 to remain untouched (0 rows), got %d rows", ws2Rows)
+	}
+}
+
+func TestDetectAnomalies_EmptyWorkspaceIDHealsAllWorkspaces(t *testing.T) {
+	a := newAIExtraTestApp(t)
+
+	for i := 0; i < 3; i++ {
+		if _, err := a.DB.Conn.Exec(
+			`INSERT INTO logs (workspace_id, source_id, cluster_id, timestamp, level, processed) VALUES ('ws1', 'src1', 'c1', '2024-01-02 11:15:00', 'INFO', TRUE)`,
+		); err != nil {
+			t.Fatalf("seed ws1 log %d: %v", i, err)
+		}
+	}
+	for i := 0; i < 5; i++ {
+		if _, err := a.DB.Conn.Exec(
+			`INSERT INTO logs (workspace_id, source_id, cluster_id, timestamp, level, processed) VALUES ('ws2', 'src2', 'c2', '2024-01-02 11:20:00', 'INFO', TRUE)`,
+		); err != nil {
+			t.Fatalf("seed ws2 log %d: %v", i, err)
+		}
+	}
+
+	if err := a.detectAnomalies(""); err != nil {
+		t.Fatalf("detectAnomalies(\"\"): %v", err)
+	}
+
+	var ws1Count, ws2Count int
+	if err := a.DB.Conn.QueryRow(
+		`SELECT count FROM hourly_cluster_counts WHERE workspace_id = 'ws1' AND cluster_id = 'c1' AND hour_bucket = '2024-01-02 11'`,
+	).Scan(&ws1Count); err != nil {
+		t.Fatalf("query ws1 hourly_cluster_counts: %v", err)
+	}
+	if err := a.DB.Conn.QueryRow(
+		`SELECT count FROM hourly_cluster_counts WHERE workspace_id = 'ws2' AND cluster_id = 'c2' AND hour_bucket = '2024-01-02 11'`,
+	).Scan(&ws2Count); err != nil {
+		t.Fatalf("query ws2 hourly_cluster_counts: %v", err)
+	}
+	if ws1Count != 3 {
+		t.Errorf("ws1 healed count = %d, want 3", ws1Count)
+	}
+	if ws2Count != 5 {
+		t.Errorf("ws2 healed count = %d, want 5", ws2Count)
+	}
+}
+
+func TestDetectAnomalies_HealingDoesNotRegressHigherExistingCount(t *testing.T) {
+	a := newAIExtraTestApp(t)
+
+	// Pre-seed hourly_cluster_counts:
+	// - c1 already has count=10 (simulating a newer concurrent ApplyClusteringBatch commit)
+	// - c2 has undercounted count=1 (should be healed up to 4)
+	if _, err := a.DB.Conn.Exec(
+		`INSERT INTO hourly_cluster_counts (workspace_id, cluster_id, hour_bucket, count) VALUES ('ws1', 'c1', '2024-01-02 11', 10), ('ws1', 'c2', '2024-01-02 11', 1)`,
+	); err != nil {
+		t.Fatalf("seed hourly_cluster_counts: %v", err)
+	}
+
+	// Seed 3 logs for c1 (fewer than existing 10) and 4 logs for c2 (more than existing 1).
+	for i := 0; i < 3; i++ {
+		if _, err := a.DB.Conn.Exec(
+			`INSERT INTO logs (workspace_id, source_id, cluster_id, timestamp, level, processed) VALUES ('ws1', 'src1', 'c1', '2024-01-02 11:30:00', 'INFO', TRUE)`,
+		); err != nil {
+			t.Fatalf("seed c1 log %d: %v", i, err)
+		}
+	}
+	for i := 0; i < 4; i++ {
+		if _, err := a.DB.Conn.Exec(
+			`INSERT INTO logs (workspace_id, source_id, cluster_id, timestamp, level, processed) VALUES ('ws1', 'src1', 'c2', '2024-01-02 11:35:00', 'INFO', TRUE)`,
+		); err != nil {
+			t.Fatalf("seed c2 log %d: %v", i, err)
+		}
+	}
+
+	if err := a.detectAnomalies("ws1"); err != nil {
+		t.Fatalf("detectAnomalies(ws1): %v", err)
+	}
+
+	var c1Count, c2Count int
+	if err := a.DB.Conn.QueryRow(
+		`SELECT count FROM hourly_cluster_counts WHERE workspace_id = 'ws1' AND cluster_id = 'c1' AND hour_bucket = '2024-01-02 11'`,
+	).Scan(&c1Count); err != nil {
+		t.Fatalf("query c1 count: %v", err)
+	}
+	if err := a.DB.Conn.QueryRow(
+		`SELECT count FROM hourly_cluster_counts WHERE workspace_id = 'ws1' AND cluster_id = 'c2' AND hour_bucket = '2024-01-02 11'`,
+	).Scan(&c2Count); err != nil {
+		t.Fatalf("query c2 count: %v", err)
+	}
+	if c1Count != 10 {
+		t.Errorf("c1 count regressed to %d, want 10", c1Count)
+	}
+	if c2Count != 4 {
+		t.Errorf("c2 count = %d, want healed value 4", c2Count)
+	}
+}
+
 // --- Dashboard stats -------------------------------------------------------
 
 func TestGetDashboardStats_AggregatesBasicMetrics(t *testing.T) {
