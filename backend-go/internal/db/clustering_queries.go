@@ -1,9 +1,13 @@
 package db
 
 import (
+	"context"
 	"database/sql"
+	"database/sql/driver"
 	"fmt"
 	"strings"
+
+	duckdb "github.com/marcboeker/go-duckdb"
 )
 
 // This file adds query helpers used only by the clustering worker
@@ -120,54 +124,102 @@ func (d *DB) ApplyClusteringBatch(updates []LogUpdate, increments []ClusterIncre
 	d.WriteMu.Lock()
 	defer d.WriteMu.Unlock()
 
-	tx, err := d.Conn.Begin()
+	ctx := context.Background()
+	conn, err := d.Conn.Conn(ctx)
 	if err != nil {
+		return fmt.Errorf("clustering: acquire conn: %w", err)
+	}
+	defer conn.Close()
+
+	if _, err := conn.ExecContext(ctx, `BEGIN TRANSACTION`); err != nil {
 		return fmt.Errorf("clustering: begin tx: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // no-op once committed
+	committed := false
+	defer func() {
+		if !committed {
+			_, _ = conn.ExecContext(ctx, `ROLLBACK`)
+		}
+	}()
 
-	if err := applyLogUpdatesTx(tx, updates); err != nil {
+	if err := applyLogUpdatesTx(ctx, conn, updates); err != nil {
 		return err
 	}
-	if err := upsertClustersTx(tx, increments); err != nil {
+	if err := upsertClustersTx(ctx, conn, increments); err != nil {
 		return err
 	}
-	if err := tx.Commit(); err != nil {
+	if _, err := conn.ExecContext(ctx, `COMMIT`); err != nil {
 		return fmt.Errorf("clustering: commit: %w", err)
 	}
+	committed = true
 	return nil
 }
 
+func nullStringValue(ns sql.NullString) any {
+	if !ns.Valid {
+		return nil
+	}
+	return ns.String
+}
+
 // applyLogUpdatesTx applies a batch of LogUpdates plus the derived
-// hourly_cluster_counts increments via a DuckDB temporary table +
-// vectorized JOIN update. Must run inside the same transaction as the rest
-// of ApplyClusteringBatch's work.
-func applyLogUpdatesTx(tx *sql.Tx, updates []LogUpdate) error {
+// hourly_cluster_counts increments via a DuckDB temporary table bulk-loaded
+// with the native Appender + vectorized JOIN update. Must run inside the same
+// explicit transaction on the pinned connection as the rest of
+// ApplyClusteringBatch's work.
+func applyLogUpdatesTx(ctx context.Context, conn *sql.Conn, updates []LogUpdate) error {
 	if len(updates) == 0 {
 		return nil
 	}
 
-	if _, err := tx.Exec(`CREATE TEMPORARY TABLE updates_temp (ts VARCHAR, lvl VARCHAR, fcts VARCHAR, cid VARCHAR, lid BIGINT)`); err != nil {
+	if _, err := conn.ExecContext(ctx, `CREATE TEMPORARY TABLE updates_temp (ts VARCHAR, lvl VARCHAR, fcts VARCHAR, cid VARCHAR, lid BIGINT)`); err != nil {
 		return fmt.Errorf("clustering: creating updates_temp: %w", err)
 	}
 	// Best-effort cleanup; a failure here shouldn't mask the real error
-	// from the caller, and DuckDB drops temp tables on connection close
-	// regardless.
-	defer func() { _, _ = tx.Exec(`DROP TABLE IF EXISTS updates_temp`) }()
+	// from the caller, and DuckDB drops temp tables on rollback or
+	// connection close regardless.
+	defer func() { _, _ = conn.ExecContext(ctx, `DROP TABLE IF EXISTS updates_temp`) }()
 
-	stmt, err := tx.Prepare(`INSERT INTO updates_temp VALUES (?, ?, ?, ?, ?)`)
-	if err != nil {
-		return fmt.Errorf("clustering: preparing updates_temp insert: %w", err)
-	}
-	for _, u := range updates {
-		if _, err := stmt.Exec(u.Timestamp, u.Level, u.FacetsJSON, u.ClusterID, u.LogID); err != nil {
-			stmt.Close()
-			return fmt.Errorf("clustering: inserting update row for log %d: %w", u.LogID, err)
+	if err := conn.Raw(func(driverConn any) error {
+		dc, ok := driverConn.(driver.Conn)
+		if !ok {
+			return fmt.Errorf("clustering: driverConn is not driver.Conn")
 		}
-	}
-	stmt.Close()
+		appender, err := duckdb.NewAppenderFromConn(dc, "", "updates_temp")
+		if err != nil {
+			return fmt.Errorf("clustering: creating updates_temp appender: %w", err)
+		}
+		closed := false
+		defer func() {
+			if !closed {
+				_ = appender.Close()
+			}
+		}()
 
-	if _, err := tx.Exec(`
+		for _, u := range updates {
+			if err := appender.AppendRow(
+				nullStringValue(u.Timestamp),
+				nullStringValue(u.Level),
+				u.FacetsJSON,
+				nullStringValue(u.ClusterID),
+				u.LogID,
+			); err != nil {
+				return fmt.Errorf("clustering: appending update row for log %d: %w", u.LogID, err)
+			}
+		}
+
+		if err := appender.Flush(); err != nil {
+			return fmt.Errorf("clustering: flushing updates_temp appender: %w", err)
+		}
+		if err := appender.Close(); err != nil {
+			return fmt.Errorf("clustering: closing updates_temp appender: %w", err)
+		}
+		closed = true
+		return nil
+	}); err != nil {
+		return err
+	}
+
+	if _, err := conn.ExecContext(ctx, `
 		UPDATE logs
 		SET timestamp = COALESCE(updates_temp.ts, logs.timestamp),
 		    level = updates_temp.lvl,
@@ -180,7 +232,7 @@ func applyLogUpdatesTx(tx *sql.Tx, updates []LogUpdate) error {
 		return fmt.Errorf("clustering: applying log updates: %w", err)
 	}
 
-	if _, err := tx.Exec(`
+	if _, err := conn.ExecContext(ctx, `
 		INSERT INTO hourly_cluster_counts (workspace_id, cluster_id, hour_bucket, count)
 		SELECT
 		    logs.workspace_id,
@@ -200,35 +252,90 @@ func applyLogUpdatesTx(tx *sql.Tx, updates []LogUpdate) error {
 	return nil
 }
 
+type clusterKey struct {
+	workspaceID string
+	clusterID   string
+}
+
+// aggregateClusterIncrements merges duplicate (workspace_id, cluster_id)
+// entries by summing Count and keeping the last Template, preserving first-seen
+// order so DuckDB's single-statement INSERT ... ON CONFLICT never encounters
+// duplicate conflict keys within one batch.
+func aggregateClusterIncrements(increments []ClusterIncrement) []ClusterIncrement {
+	merged := make([]ClusterIncrement, 0, len(increments))
+	idxByKey := make(map[clusterKey]int, len(increments))
+	for _, inc := range increments {
+		key := clusterKey{workspaceID: inc.WorkspaceID, clusterID: inc.ClusterID}
+		if idx, exists := idxByKey[key]; exists {
+			merged[idx].Count += inc.Count
+			merged[idx].Template = inc.Template
+		} else {
+			idxByKey[key] = len(merged)
+			merged = append(merged, inc)
+		}
+	}
+	return merged
+}
+
 // upsertClustersTx applies cluster count increments (and refreshes each
-// cluster's stored template) via ON CONFLICT DO UPDATE, mirroring the
-// `INSERT INTO clusters ... ON CONFLICT (workspace_id, cluster_id) DO
-// UPDATE SET count = count + excluded.count, template = excluded.template`
-// loop in ClusteringWorker._apply_batch_updates (clustering.py:798-807).
-// Must run inside the same transaction as the rest of
-// ApplyClusteringBatch's work. `clusters`' primary key is (workspace_id,
-// cluster_id) — not the `logs.id`-style sequence PK that triggers the
-// index bug documented on ApplyClusteringBatch — so this plain upsert
-// doesn't need the same workaround.
-func upsertClustersTx(tx *sql.Tx, increments []ClusterIncrement) error {
+// cluster's stored template) via a DuckDB temporary table bulk-loaded with
+// the native Appender + a single vectorized ON CONFLICT DO UPDATE statement.
+// Must run inside the same explicit transaction on the pinned connection as
+// the rest of ApplyClusteringBatch's work.
+func upsertClustersTx(ctx context.Context, conn *sql.Conn, increments []ClusterIncrement) error {
 	if len(increments) == 0 {
 		return nil
 	}
-	stmt, err := tx.Prepare(`
+
+	merged := aggregateClusterIncrements(increments)
+
+	if _, err := conn.ExecContext(ctx, `CREATE TEMPORARY TABLE clusters_temp (workspace_id VARCHAR, cluster_id VARCHAR, template VARCHAR, count INTEGER)`); err != nil {
+		return fmt.Errorf("clustering: creating clusters_temp: %w", err)
+	}
+	defer func() { _, _ = conn.ExecContext(ctx, `DROP TABLE IF EXISTS clusters_temp`) }()
+
+	if err := conn.Raw(func(driverConn any) error {
+		dc, ok := driverConn.(driver.Conn)
+		if !ok {
+			return fmt.Errorf("clustering: driverConn is not driver.Conn")
+		}
+		appender, err := duckdb.NewAppenderFromConn(dc, "", "clusters_temp")
+		if err != nil {
+			return fmt.Errorf("clustering: creating clusters_temp appender: %w", err)
+		}
+		closed := false
+		defer func() {
+			if !closed {
+				_ = appender.Close()
+			}
+		}()
+
+		for _, inc := range merged {
+			if err := appender.AppendRow(inc.WorkspaceID, inc.ClusterID, inc.Template, int32(inc.Count)); err != nil {
+				return fmt.Errorf("clustering: appending cluster %s/%s: %w", inc.WorkspaceID, inc.ClusterID, err)
+			}
+		}
+
+		if err := appender.Flush(); err != nil {
+			return fmt.Errorf("clustering: flushing clusters_temp appender: %w", err)
+		}
+		if err := appender.Close(); err != nil {
+			return fmt.Errorf("clustering: closing clusters_temp appender: %w", err)
+		}
+		closed = true
+		return nil
+	}); err != nil {
+		return err
+	}
+
+	if _, err := conn.ExecContext(ctx, `
 		INSERT INTO clusters (workspace_id, cluster_id, template, count)
-		VALUES (?, ?, ?, ?)
+		SELECT workspace_id, cluster_id, template, count
+		FROM clusters_temp
 		ON CONFLICT (workspace_id, cluster_id)
 		DO UPDATE SET count = count + excluded.count, template = excluded.template
-	`)
-	if err != nil {
-		return fmt.Errorf("clustering: preparing cluster upsert: %w", err)
-	}
-	defer stmt.Close()
-
-	for _, inc := range increments {
-		if _, err := stmt.Exec(inc.WorkspaceID, inc.ClusterID, inc.Template, inc.Count); err != nil {
-			return fmt.Errorf("clustering: upserting cluster %s/%s: %w", inc.WorkspaceID, inc.ClusterID, err)
-		}
+	`); err != nil {
+		return fmt.Errorf("clustering: upserting clusters: %w", err)
 	}
 	return nil
 }
