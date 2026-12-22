@@ -176,6 +176,8 @@ export interface StartSSHTailRequest {
   password?: Password;
   filepath: Filepath1;
   workspace_id: WorkspaceId2;
+  known_hosts_path?: string | null;
+  host_key?: string | null;
   [k: string]: unknown;
 }
 export interface IngestLogEntry {

@@ -12,10 +12,12 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/knownhosts"
 
 	"loglensai/backend-go/internal/models"
 )
@@ -817,6 +819,8 @@ func TestLogTrace_NoOpWhenEnvDisabled(t *testing.T) {
 // plus the FileTailer subscriber that flushes observed lines into `logs`.
 type testSSHServer struct {
 	addr, username, password string
+	hostPubKey               ssh.PublicKey
+	passwordHits             *atomic.Int32
 }
 
 func startTestSSHServer(t *testing.T, onExec func(ch ssh.Channel, cmd string)) testSSHServer {
@@ -832,8 +836,10 @@ func startTestSSHServer(t *testing.T, onExec func(ch ssh.Channel, cmd string)) t
 		t.Fatalf("building signer: %v", err)
 	}
 
+	var passwordHits atomic.Int32
 	config := &ssh.ServerConfig{
 		PasswordCallback: func(conn ssh.ConnMetadata, pass []byte) (*ssh.Permissions, error) {
+			passwordHits.Add(1)
 			if conn.User() == username && string(pass) == password {
 				return nil, nil
 			}
@@ -888,7 +894,23 @@ func startTestSSHServer(t *testing.T, onExec func(ch ssh.Channel, cmd string)) t
 		}
 	}()
 
-	return testSSHServer{addr: ln.Addr().String(), username: username, password: password}
+	return testSSHServer{
+		addr:         ln.Addr().String(),
+		username:     username,
+		password:     password,
+		hostPubKey:   signer.PublicKey(),
+		passwordHits: &passwordHits,
+	}
+}
+
+func writeTestKnownHostsFile(t *testing.T, addr string, pubKey ssh.PublicKey) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "known_hosts")
+	line := knownhosts.Line([]string{knownhosts.Normalize(addr)}, pubKey) + "\n"
+	if err := os.WriteFile(path, []byte(line), 0o600); err != nil {
+		t.Fatalf("writing known_hosts: %v", err)
+	}
+	return path
 }
 
 func TestStartSSHTail_EndToEnd(t *testing.T) {
@@ -910,13 +932,14 @@ func TestStartSSHTail_EndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	knownHostsPath := writeTestKnownHostsFile(t, srv.addr, srv.hostPubKey)
 
 	a := newLogOpsTestApp(t)
 	ws := "ssh-ws"
 
 	res, rpcErr := a.StartSSHTail(models.StartSSHTailRequest{
 		Host: host, Port: port, Username: srv.username, Password: strPtr(srv.password),
-		Filepath: "/var/log/remote.log", WorkspaceID: ws,
+		Filepath: "/var/log/remote.log", WorkspaceID: ws, KnownHostsPath: strPtr(knownHostsPath),
 	})
 	m := logopsAsMap(t, res, rpcErr)
 	if m["status"] != "started" {
@@ -932,7 +955,7 @@ func TestStartSSHTail_EndToEnd(t *testing.T) {
 	// mirroring api.py's `if key in self.tailers: return already tailing`.
 	res2, rpcErr2 := a.StartSSHTail(models.StartSSHTailRequest{
 		Host: host, Port: port, Username: srv.username, Password: strPtr(srv.password),
-		Filepath: "/var/log/remote.log", WorkspaceID: ws,
+		Filepath: "/var/log/remote.log", WorkspaceID: ws, KnownHostsPath: strPtr(knownHostsPath),
 	})
 	m2 := logopsAsMap(t, res2, rpcErr2)
 	if m2["status"] != "already tailing" {
@@ -957,6 +980,68 @@ func TestStartSSHTail_EndToEnd(t *testing.T) {
 	mu.Unlock()
 	if cmd != "tail -n 0 -f /var/log/remote.log" {
 		t.Errorf("remote command = %q", cmd)
+	}
+}
+
+func TestStartSSHTail_RejectsUnknownHostKeyBeforeSendingCredentials(t *testing.T) {
+	srv := startTestSSHServer(t, func(ch ssh.Channel, cmd string) {
+		t.Errorf("onExec should not be called when host key is rejected")
+	})
+	host, portStr, err := net.SplitHostPort(srv.addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	emptyKnownHosts := filepath.Join(t.TempDir(), "known_hosts")
+	if err := os.WriteFile(emptyKnownHosts, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	a := newLogOpsTestApp(t)
+	res, rpcErr := a.StartSSHTail(models.StartSSHTailRequest{
+		Host: host, Port: port, Username: srv.username, Password: strPtr(srv.password),
+		Filepath: "/var/log/remote.log", WorkspaceID: "ssh-reject-ws",
+		KnownHostsPath: strPtr(emptyKnownHosts),
+	})
+	if rpcErr == nil {
+		t.Fatalf("expected RPC error for unknown host key, got result: %+v", res)
+	}
+	if !strings.Contains(strings.ToLower(rpcErr.Message), "host key") {
+		t.Errorf("RPC error message = %q, want mention of host key", rpcErr.Message)
+	}
+	if hits := srv.passwordHits.Load(); hits != 0 {
+		t.Fatalf("server PasswordCallback called %d times, want 0", hits)
+	}
+}
+
+func TestStartSSHTail_PinnedHostKey(t *testing.T) {
+	srv := startTestSSHServer(t, func(ch ssh.Channel, cmd string) {
+		fmt.Fprint(ch, "pinned line\n")
+	})
+	host, portStr, err := net.SplitHostPort(srv.addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	a := newLogOpsTestApp(t)
+	ws := "ssh-pinned-ws"
+	fp := ssh.FingerprintSHA256(srv.hostPubKey)
+
+	res, rpcErr := a.StartSSHTail(models.StartSSHTailRequest{
+		Host: host, Port: port, Username: srv.username, Password: strPtr(srv.password),
+		Filepath: "/var/log/pinned.log", WorkspaceID: ws, HostKey: strPtr(fp),
+	})
+	m := logopsAsMap(t, res, rpcErr)
+	if m["status"] != "started" {
+		t.Fatalf("status = %v, want started", m["status"])
 	}
 }
 

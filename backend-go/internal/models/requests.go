@@ -82,13 +82,15 @@ type GetHierarchyRequest struct {
 
 // StartSSHTailRequest mirrors models.py StartSSHTailRequest.
 type StartSSHTailRequest struct {
-	Host        string  `json:"host"`
-	Port        int     `json:"port"` // default 22 in Python
-	Username    string  `json:"username"`
-	Password    *string `json:"password,omitempty"`
-	Filepath    string  `json:"filepath"`
-	WorkspaceID string  `json:"workspace_id"`
-	SourceID    *string `json:"source_id,omitempty"`
+	Host           string  `json:"host"`
+	Port           int     `json:"port"` // default 22 in Python
+	Username       string  `json:"username"`
+	Password       *string `json:"password,omitempty"`
+	Filepath       string  `json:"filepath"`
+	WorkspaceID    string  `json:"workspace_id"`
+	SourceID       *string `json:"source_id,omitempty"`
+	KnownHostsPath *string `json:"known_hosts_path,omitempty"`
+	HostKey        *string `json:"host_key,omitempty"`
 }
 
 // IngestLogsRequest mirrors models.py IngestLogsRequest.

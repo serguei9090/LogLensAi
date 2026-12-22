@@ -5,12 +5,17 @@ import (
 	"crypto/rand"
 	"fmt"
 	"net"
+	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/knownhosts"
 )
 
 // testSSHServer is a minimal in-process SSH server (golang.org/x/crypto/ssh
@@ -20,9 +25,21 @@ import (
 // enough to exercise SSHLoader's real dial/auth/exec/read path without a
 // real sshd.
 type testSSHServer struct {
-	addr     string
-	username string
-	password string
+	addr         string
+	username     string
+	password     string
+	hostPubKey   ssh.PublicKey
+	passwordHits *atomic.Int32
+}
+
+func writeTestKnownHosts(t *testing.T, addr string, pubKey ssh.PublicKey) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "known_hosts")
+	line := knownhosts.Line([]string{knownhosts.Normalize(addr)}, pubKey) + "\n"
+	if err := os.WriteFile(path, []byte(line), 0o600); err != nil {
+		t.Fatalf("writing known_hosts: %v", err)
+	}
+	return path
 }
 
 func startTestSSHServer(t *testing.T, onExec func(ch ssh.Channel, cmd string)) testSSHServer {
@@ -31,18 +48,19 @@ func startTestSSHServer(t *testing.T, onExec func(ch ssh.Channel, cmd string)) t
 	const username = "testuser"
 	const password = "testpass"
 
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatalf("generating host key: %v", err)
 	}
-	_ = pub
 	signer, err := ssh.NewSignerFromSigner(priv)
 	if err != nil {
 		t.Fatalf("building signer: %v", err)
 	}
 
+	var passwordHits atomic.Int32
 	config := &ssh.ServerConfig{
 		PasswordCallback: func(conn ssh.ConnMetadata, pass []byte) (*ssh.Permissions, error) {
+			passwordHits.Add(1)
 			if conn.User() == username && string(pass) == password {
 				return nil, nil
 			}
@@ -67,7 +85,13 @@ func startTestSSHServer(t *testing.T, onExec func(ch ssh.Channel, cmd string)) t
 		}
 	}()
 
-	return testSSHServer{addr: ln.Addr().String(), username: username, password: password}
+	return testSSHServer{
+		addr:         ln.Addr().String(),
+		username:     username,
+		password:     password,
+		hostPubKey:   signer.PublicKey(),
+		passwordHits: &passwordHits,
+	}
 }
 
 func handleTestSSHConn(t *testing.T, conn net.Conn, config *ssh.ServerConfig, onExec func(ssh.Channel, string)) {
@@ -152,7 +176,10 @@ func TestSSHLoader_TailsRemoteCommandOutput(t *testing.T) {
 	defer shared.Unsubscribe(subID)
 
 	loader := NewSSHLoader(host, port, srv.username, srv.password, "/var/log/app.log", "ssh-src-1", mgr)
-	loader.Start()
+	loader.KnownHostsPath = writeTestKnownHosts(t, srv.addr, srv.hostPubKey)
+	if err := loader.Start(); err != nil {
+		t.Fatalf("loader.Start: %v", err)
+	}
 	defer loader.Stop()
 
 	deadline := time.Now().Add(5 * time.Second)
@@ -198,7 +225,10 @@ func TestSSHLoader_StopUnblocksReadAndJoins(t *testing.T) {
 
 	mgr := NewSharedSourceManager(newTestLogStore(t))
 	loader := NewSSHLoader(host, port, srv.username, srv.password, "/var/log/app.log", "ssh-src-2", mgr)
-	loader.Start()
+	loader.KnownHostsPath = writeTestKnownHosts(t, srv.addr, srv.hostPubKey)
+	if err := loader.Start(); err != nil {
+		t.Fatalf("loader.Start: %v", err)
+	}
 
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) && !loader.Running() {
@@ -223,6 +253,145 @@ func TestSSHLoader_StopUnblocksReadAndJoins(t *testing.T) {
 	if loader.Running() {
 		t.Error("loader still reports Running() after Stop()")
 	}
+}
+
+// TestSSHLoader_RejectsUnknownHostKeyBeforePassword verifies that connecting
+// with an empty known_hosts file rejects the server during the SSH handshake
+// before PasswordCallback is ever invoked.
+func TestSSHLoader_RejectsUnknownHostKeyBeforePassword(t *testing.T) {
+	srv := startTestSSHServer(t, func(ch ssh.Channel, cmd string) {
+		t.Errorf("unexpected exec %q after host key rejection", cmd)
+	})
+	host, portStr, _ := net.SplitHostPort(srv.addr)
+	port, _ := strconv.Atoi(portStr)
+
+	emptyKnownHosts := filepath.Join(t.TempDir(), "known_hosts")
+	if err := os.WriteFile(emptyKnownHosts, nil, 0o600); err != nil {
+		t.Fatalf("creating empty known_hosts: %v", err)
+	}
+
+	mgr := NewSharedSourceManager(newTestLogStore(t))
+	loader := NewSSHLoader(host, port, srv.username, srv.password, "/var/log/app.log", "ssh-src-unknown", mgr)
+	loader.KnownHostsPath = emptyKnownHosts
+
+	err := loader.Start()
+	if err == nil {
+		loader.Stop()
+		t.Fatal("expected Start() to fail for unknown host key, got nil")
+	}
+	if !strings.Contains(strings.ToLower(err.Error()), "unknown host key") {
+		t.Errorf("error = %q, want mention of unknown host key", err.Error())
+	}
+	if hits := srv.passwordHits.Load(); hits != 0 {
+		t.Fatalf("PasswordCallback called %d times, want 0 (credentials must not be sent before host key verification)", hits)
+	}
+	if loader.Running() {
+		t.Error("loader reported Running() after failed Start()")
+	}
+}
+
+// TestSSHLoader_RejectsMismatchedHostKeyBeforePassword verifies that a host
+// key mismatch in known_hosts fails closed before sending credentials.
+func TestSSHLoader_RejectsMismatchedHostKeyBeforePassword(t *testing.T) {
+	srv := startTestSSHServer(t, func(ch ssh.Channel, cmd string) {
+		t.Errorf("unexpected exec %q after host key mismatch", cmd)
+	})
+	host, portStr, _ := net.SplitHostPort(srv.addr)
+	port, _ := strconv.Atoi(portStr)
+
+	// Generate a different host key to seed known_hosts.
+	_, otherPriv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("generating other key: %v", err)
+	}
+	otherSigner, err := ssh.NewSignerFromSigner(otherPriv)
+	if err != nil {
+		t.Fatalf("building other signer: %v", err)
+	}
+
+	mgr := NewSharedSourceManager(newTestLogStore(t))
+	loader := NewSSHLoader(host, port, srv.username, srv.password, "/var/log/app.log", "ssh-src-mismatch", mgr)
+	loader.KnownHostsPath = writeTestKnownHosts(t, srv.addr, otherSigner.PublicKey())
+
+	err = loader.Start()
+	if err == nil {
+		loader.Stop()
+		t.Fatal("expected Start() to fail for mismatched host key, got nil")
+	}
+	if !strings.Contains(strings.ToLower(err.Error()), "mismatch") {
+		t.Errorf("error = %q, want mention of mismatch", err.Error())
+	}
+	if hits := srv.passwordHits.Load(); hits != 0 {
+		t.Fatalf("PasswordCallback called %d times, want 0", hits)
+	}
+}
+
+// TestSSHLoader_FailsClosedWhenKnownHostsMissing verifies that a missing
+// known_hosts file fails closed before dialing or sending credentials.
+func TestSSHLoader_FailsClosedWhenKnownHostsMissing(t *testing.T) {
+	srv := startTestSSHServer(t, func(ch ssh.Channel, cmd string) {
+		t.Errorf("unexpected exec %q when known_hosts is missing", cmd)
+	})
+	host, portStr, _ := net.SplitHostPort(srv.addr)
+	port, _ := strconv.Atoi(portStr)
+
+	mgr := NewSharedSourceManager(newTestLogStore(t))
+	loader := NewSSHLoader(host, port, srv.username, srv.password, "/var/log/app.log", "ssh-src-missing", mgr)
+	loader.KnownHostsPath = filepath.Join(t.TempDir(), "does_not_exist_known_hosts")
+
+	err := loader.Start()
+	if err == nil {
+		loader.Stop()
+		t.Fatal("expected Start() to fail when known_hosts is missing, got nil")
+	}
+	if !strings.Contains(strings.ToLower(err.Error()), "not found") {
+		t.Errorf("error = %q, want mention of not found", err.Error())
+	}
+	if hits := srv.passwordHits.Load(); hits != 0 {
+		t.Fatalf("PasswordCallback called %d times, want 0", hits)
+	}
+}
+
+// TestSSHLoader_PinnedHostKey verifies both SHA256 fingerprint pinning and
+// OpenSSH public key pinning succeed on match and reject on mismatch before
+// credentials are sent.
+func TestSSHLoader_PinnedHostKey(t *testing.T) {
+	srv := startTestSSHServer(t, func(ch ssh.Channel, cmd string) {
+		fmt.Fprint(ch, "pinned ok\n")
+	})
+	host, portStr, _ := net.SplitHostPort(srv.addr)
+	port, _ := strconv.Atoi(portStr)
+
+	mgr := NewSharedSourceManager(newTestLogStore(t))
+
+	// 1. Mismatched SHA256 fingerprint must be rejected before password auth.
+	badLoader := NewSSHLoader(host, port, srv.username, srv.password, "/var/log/app.log", "ssh-src-pin-bad", mgr)
+	badLoader.HostKey = "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+	if err := badLoader.Start(); err == nil {
+		badLoader.Stop()
+		t.Fatal("expected Start() to fail for mismatched pinned fingerprint")
+	}
+	if hits := srv.passwordHits.Load(); hits != 0 {
+		t.Fatalf("PasswordCallback called %d times on bad pin, want 0", hits)
+	}
+
+	// 2. Matching SHA256 fingerprint must succeed even without known_hosts.
+	fpLoader := NewSSHLoader(host, port, srv.username, srv.password, "/var/log/app.log", "ssh-src-pin-fp", mgr)
+	fpLoader.KnownHostsPath = filepath.Join(t.TempDir(), "nonexistent")
+	fpLoader.HostKey = ssh.FingerprintSHA256(srv.hostPubKey)
+	if err := fpLoader.Start(); err != nil {
+		t.Fatalf("Start() with matching SHA256 fingerprint failed: %v", err)
+	}
+	fpLoader.Stop()
+
+	// 3. Matching OpenSSH authorized_key line must succeed.
+	pubLoader := NewSSHLoader(host, port, srv.username, srv.password, "/var/log/app.log", "ssh-src-pin-pub", mgr)
+	pubLoader.KnownHostsPath = filepath.Join(t.TempDir(), "nonexistent")
+	pubLoader.HostKey = strings.TrimSpace(string(ssh.MarshalAuthorizedKey(srv.hostPubKey)))
+	if err := pubLoader.Start(); err != nil {
+		t.Fatalf("Start() with matching OpenSSH public key failed: %v", err)
+	}
+	pubLoader.Stop()
 }
 
 // TestShellQuote ports shlex.quote's contract for the paths this loader

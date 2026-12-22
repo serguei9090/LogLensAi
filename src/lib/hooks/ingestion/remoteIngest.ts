@@ -4,6 +4,11 @@ import { useInvestigationStore } from "@/store/investigationStore";
 import { useWorkspaceStore } from "@/store/workspaceStore";
 import { toast } from "sonner";
 
+export interface SshStreamOptions {
+  knownHostsPath?: string;
+  hostKey?: string;
+}
+
 export async function importSshStream(
   workspaceId: string,
   host: string,
@@ -14,6 +19,7 @@ export async function importSshStream(
   tail: boolean,
   folderId: string | null | undefined,
   setTailingSourceIds: React.Dispatch<React.SetStateAction<Set<string>>>,
+  options?: SshStreamOptions,
 ) {
   const {
     setImportProcessing,
@@ -65,7 +71,10 @@ export async function importSshStream(
         filepath: path,
         workspace_id: workspaceId,
         folder_id: folderId,
+        ...(options?.knownHostsPath ? { known_hosts_path: options.knownHostsPath } : {}),
+        ...(options?.hostKey ? { host_key: options.hostKey } : {}),
       },
+      silent: true,
     });
 
     addLiveSource();
@@ -84,6 +93,13 @@ export async function importSshStream(
       removeTransitioningSource(newSourceId);
       useIngestionStore.getState().stopIngestion(newSourceId);
     }
-    toast.error(e instanceof Error ? e.message : "SSH connection failed.");
+    const message = e instanceof Error ? e.message : "SSH connection failed.";
+    if (/host key|known_hosts/i.test(message)) {
+      toast.error("SSH host key verification failed", {
+        description: message,
+      });
+    } else {
+      toast.error(message);
+    }
   }
 }
