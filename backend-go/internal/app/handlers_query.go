@@ -324,9 +324,120 @@ func (a *App) applyTemporalOffsets(workspaceID string, logs []map[string]any) {
 	}
 }
 
+// buildGetLogsQuery constructs a single late-materialized SQL query for
+// getLogsInternal. It evaluates whereSQL once inside a materialized CTE,
+// derives the filtered count and paginated row IDs from that CTE, and joins
+// back to `logs` only for the returned page. When whereSQL has no predicates
+// beyond `l.workspace_id = ?`, it reuses `filtered_count.total` as the
+// `cluster_percent` denominator and skips the separate `workspace_total` scan.
+func buildGetLogsQuery(
+	workspaceID, whereSQL string,
+	params []any,
+	sortBy, sortOrder string,
+	limit, offset int,
+) (string, []any) {
+	finalSortBy := sortBy
+	if !allowedSortFields[finalSortBy] {
+		finalSortBy = "id"
+	}
+	if finalSortBy == "cluster_id" {
+		finalSortBy = "cluster_percent"
+	}
+	finalSortOrder := "DESC"
+	if strings.EqualFold(sortOrder, "ASC") {
+		finalSortOrder = "ASC"
+	}
+
+	var filteredCTE string
+	var pageOrderBy string
+	var outerOrderExpr string
+
+	switch finalSortBy {
+	case "id":
+		filteredCTE = fmt.Sprintf(`
+		filtered AS MATERIALIZED (
+			SELECT l.id
+			FROM logs l
+			WHERE %s
+		)`, whereSQL)
+		pageOrderBy = fmt.Sprintf("id %s", finalSortOrder)
+		outerOrderExpr = "l.id"
+	case "cluster_percent":
+		filteredCTE = fmt.Sprintf(`
+		filtered AS MATERIALIZED (
+			SELECT l.id, c.count AS sort_key
+			FROM logs l
+			LEFT JOIN clusters c ON l.workspace_id = c.workspace_id AND l.cluster_id = c.cluster_id
+			WHERE %s
+		)`, whereSQL)
+		pageOrderBy = fmt.Sprintf("sort_key %s, id %s", finalSortOrder, finalSortOrder)
+		outerOrderExpr = "cluster_percent"
+	default:
+		filteredCTE = fmt.Sprintf(`
+		filtered AS MATERIALIZED (
+			SELECT l.id, l.%s AS sort_key
+			FROM logs l
+			WHERE %s
+		)`, finalSortBy, whereSQL)
+		pageOrderBy = fmt.Sprintf("sort_key %s, id %s", finalSortOrder, finalSortOrder)
+		outerOrderExpr = "l." + finalSortBy
+	}
+
+	unfiltered := whereSQL == "l.workspace_id = ?"
+	execParams := make([]any, 0, len(params)+3)
+	execParams = append(execParams, params...)
+	execParams = append(execParams, limit, offset)
+
+	workspaceTotalCTE := ""
+	workspaceTotalJoin := ""
+	denomExpr := "fc.total"
+	if !unfiltered {
+		workspaceTotalCTE = `,
+		workspace_total AS (
+			SELECT count(*) AS total_count FROM logs WHERE workspace_id = ?
+		)`
+		workspaceTotalJoin = "\n\t\tCROSS JOIN workspace_total wt"
+		denomExpr = "wt.total_count"
+		execParams = append(execParams, workspaceID)
+	}
+
+	dataQuery := fmt.Sprintf(`
+		WITH %s,
+		filtered_count AS (
+			SELECT count(*) AS total FROM filtered
+		),
+		page AS (
+			SELECT id AS log_id
+			FROM filtered
+			ORDER BY %s
+			LIMIT ? OFFSET ?
+		)%s
+		SELECT
+			fc.total AS _filtered_total,
+			l.*,
+			c.count AS _cluster_count,
+			c.template AS cluster_template,
+			CAST(c.count AS DOUBLE) * 100.0 / NULLIF(%s, 0) AS cluster_percent
+		FROM filtered_count fc
+		LEFT JOIN page p ON TRUE
+		LEFT JOIN logs l ON l.id = p.log_id
+		LEFT JOIN clusters c ON l.workspace_id = c.workspace_id AND l.cluster_id = c.cluster_id%s
+		ORDER BY %s %s, l.id %s`,
+		filteredCTE,
+		pageOrderBy,
+		workspaceTotalCTE,
+		denomExpr,
+		workspaceTotalJoin,
+		outerOrderExpr, finalSortOrder, finalSortOrder,
+	)
+
+	return dataQuery, execParams
+}
+
 // getLogsInternal is the shared fetch path behind GetLogs, mirroring api.py's
-// App._get_logs_internal: builds the WHERE clause, runs a COUNT(*), then the
-// paginated/sorted data query joined against `clusters` for cluster_percent,
+// App._get_logs_internal: builds the WHERE clause, runs a single
+// late-materialized SQL pass to compute the filtered count and fetch the
+// paginated/sorted rows joined against `clusters` for cluster_percent,
 // hydrates raw text, and applies temporal offsets.
 func (a *App) getLogsInternal(
 	workspaceID string,
@@ -342,40 +453,9 @@ func (a *App) getLogsInternal(
 		return map[string]any{"total": 0, "logs": []map[string]any{}, "offset": offset, "limit": limit}
 	}
 
+	dataQuery, execParams := buildGetLogsQuery(workspaceID, whereSQL, params, sortBy, sortOrder, limit, offset)
+
 	var total int
-	_ = a.DB.Conn.QueryRow("SELECT COUNT(*) FROM logs l WHERE "+whereSQL, params...).Scan(&total)
-
-	baseQuery := `
-		WITH workspace_total AS (
-			SELECT count(*) as total_count FROM logs WHERE workspace_id = ?
-		)
-		SELECT
-			l.*,
-			c.count as _cluster_count,
-			c.template as cluster_template,
-			CAST(c.count AS DOUBLE) * 100.0 / NULLIF(workspace_total.total_count, 0) as cluster_percent
-		FROM logs l
-		CROSS JOIN workspace_total
-		LEFT JOIN clusters c ON l.workspace_id = c.workspace_id AND l.cluster_id = c.cluster_id
-		WHERE ` + whereSQL
-
-	paramsForData := append([]any{workspaceID}, params...)
-
-	finalSortBy := sortBy
-	if !allowedSortFields[finalSortBy] {
-		finalSortBy = "id"
-	}
-	if finalSortBy == "cluster_id" {
-		finalSortBy = "cluster_percent"
-	}
-	finalSortOrder := "DESC"
-	if strings.EqualFold(sortOrder, "ASC") {
-		finalSortOrder = "ASC"
-	}
-
-	dataQuery := baseQuery + fmt.Sprintf(" ORDER BY %s %s, l.id %s LIMIT ? OFFSET ?", finalSortBy, finalSortOrder, finalSortOrder)
-	execParams := append(append([]any{}, paramsForData...), limit, offset)
-
 	logs := []map[string]any{}
 	rows, err := a.DB.Conn.Query(dataQuery, execParams...)
 	if err == nil {
@@ -390,8 +470,25 @@ func (a *App) getLogsInternal(
 				continue
 			}
 
-			logDict := make(map[string]any, len(cols))
+			var idVal any
 			for i, c := range cols {
+				if c == "_filtered_total" {
+					if t, ok := toInt64(values[i]); ok {
+						total = int(t)
+					}
+				} else if c == "id" {
+					idVal = values[i]
+				}
+			}
+			if idVal == nil {
+				continue
+			}
+
+			logDict := make(map[string]any, len(cols)-1)
+			for i, c := range cols {
+				if c == "_filtered_total" {
+					continue
+				}
 				logDict[c] = normalizeSQLValue(values[i])
 			}
 
