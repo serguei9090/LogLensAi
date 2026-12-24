@@ -184,20 +184,56 @@ func (a *App) detectAnomalies(workspaceID string) error {
 		return nil
 	}
 
-	// Heal hourly_cluster_counts for the last 24h; serialize with clustering
-	// batch writes via DB.WriteMu to avoid DuckDB write-write conflicts.
-	a.DB.WriteMu.Lock()
-	_, healErr := conn.Exec(`
-		INSERT INTO hourly_cluster_counts (workspace_id, cluster_id, hour_bucket, count)
+	// Compute 24h hourly bucket counts outside DB.WriteMu so the columnar
+	// logs scan never stalls concurrent ApplyClusteringBatch commits.
+	healQuery := `
 		SELECT workspace_id, cluster_id, SUBSTRING(REPLACE(timestamp, 'T', ' '), 1, 13) as hr, count(*)
 		FROM logs
-		WHERE timestamp >= ? AND cluster_id IS NOT NULL
-		GROUP BY workspace_id, cluster_id, hr
-		ON CONFLICT (workspace_id, cluster_id, hour_bucket) DO UPDATE SET count = excluded.count
-	`, dayAgoStr)
-	a.DB.WriteMu.Unlock()
-	if healErr != nil {
-		return fmt.Errorf("app: healing hourly_cluster_counts: %w", healErr)
+		WHERE timestamp >= ? AND cluster_id IS NOT NULL`
+	healArgs := []any{dayAgoStr}
+	if workspaceID != "" {
+		healQuery += ` AND workspace_id = ?`
+		healArgs = append(healArgs, workspaceID)
+	}
+	healQuery += ` GROUP BY workspace_id, cluster_id, hr`
+
+	hrows, err := conn.Query(healQuery, healArgs...)
+	if err != nil {
+		return fmt.Errorf("app: querying hourly_cluster_counts: %w", err)
+	}
+
+	var healedBuckets []hourlyBucketCount
+	for hrows.Next() {
+		var ws, cid, hr sql.NullString
+		var cnt int64
+		if scanErr := hrows.Scan(&ws, &cid, &hr, &cnt); scanErr != nil {
+			hrows.Close()
+			return fmt.Errorf("app: scanning hourly_cluster_counts: %w", scanErr)
+		}
+		if !ws.Valid || !cid.Valid || !hr.Valid || hr.String == "" {
+			continue
+		}
+		healedBuckets = append(healedBuckets, hourlyBucketCount{
+			workspaceID: ws.String,
+			clusterID:   cid.String,
+			hourBucket:  hr.String,
+			count:       cnt,
+		})
+	}
+	if err := hrows.Err(); err != nil {
+		hrows.Close()
+		return fmt.Errorf("app: iterating hourly_cluster_counts: %w", err)
+	}
+	hrows.Close()
+
+	if a.anomalyStopping() {
+		return nil
+	}
+
+	if len(healedBuckets) > 0 {
+		if healErr := a.upsertHourlyClusterCounts(healedBuckets); healErr != nil {
+			return fmt.Errorf("app: healing hourly_cluster_counts: %w", healErr)
+		}
 	}
 
 	if a.anomalyStopping() {
@@ -301,6 +337,62 @@ func (a *App) detectAnomalies(workspaceID string) error {
 		a.DB.WriteMu.Unlock()
 	}
 
+	return nil
+}
+
+type hourlyBucketCount struct {
+	workspaceID string
+	clusterID   string
+	hourBucket  string
+	count       int64
+}
+
+// upsertHourlyClusterCounts writes precomputed 24-hour bucket counts under
+// DB.WriteMu in a single transaction, using GREATEST so a stale unlocked read
+// never regresses a newer concurrent ApplyClusteringBatch increment.
+func (a *App) upsertHourlyClusterCounts(buckets []hourlyBucketCount) error {
+	if len(buckets) == 0 || a.anomalyStopping() {
+		return nil
+	}
+
+	const batchSize = 500
+
+	a.DB.WriteMu.Lock()
+	defer a.DB.WriteMu.Unlock()
+
+	tx, err := a.DB.Conn.Begin()
+	if err != nil {
+		return fmt.Errorf("begin tx: %w", err)
+	}
+	defer tx.Rollback() //nolint:errcheck // no-op once committed
+
+	for start := 0; start < len(buckets); start += batchSize {
+		end := start + batchSize
+		if end > len(buckets) {
+			end = len(buckets)
+		}
+		chunk := buckets[start:end]
+
+		var sb strings.Builder
+		sb.WriteString(`INSERT INTO hourly_cluster_counts (workspace_id, cluster_id, hour_bucket, count) VALUES `)
+		args := make([]any, 0, len(chunk)*4)
+		for i, b := range chunk {
+			if i > 0 {
+				sb.WriteByte(',')
+			}
+			sb.WriteString(`(?, ?, ?, ?)`)
+			args = append(args, b.workspaceID, b.clusterID, b.hourBucket, b.count)
+		}
+		sb.WriteString(` ON CONFLICT (workspace_id, cluster_id, hour_bucket) DO UPDATE SET count = GREATEST(hourly_cluster_counts.count, excluded.count)`)
+
+		if _, err := tx.Exec(sb.String(), args...); err != nil {
+			return fmt.Errorf("upsert batch [%d:%d]: %w", start, end, err)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit tx: %w", err)
+	}
 	return nil
 }
 

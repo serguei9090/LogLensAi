@@ -353,3 +353,199 @@ func TestDetectAnomalies_ConcurrentWithClusteringBatchWrites(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestDetectAnomalies_ConcurrentApplyClusteringBatchPreservesIncrements(t *testing.T) {
+	a := newAIExtraTestApp(t)
+	if a.Cluster != nil {
+		a.Cluster.Stop()
+	}
+
+	// Seed pre-existing hourly count (e.g., from earlier batches) plus logs in another workspace.
+	if _, err := a.DB.Conn.Exec(
+		`INSERT INTO hourly_cluster_counts (workspace_id, cluster_id, hour_bucket, count) VALUES ('ws-conc', 'c1', '2024-01-02 11', 50)`,
+	); err != nil {
+		t.Fatalf("seed hourly_cluster_counts: %v", err)
+	}
+	for i := 0; i < 10; i++ {
+		if _, err := a.DB.Conn.Exec(
+			`INSERT INTO logs (workspace_id, source_id, cluster_id, timestamp, level, processed) VALUES ('ws-other', 'src2', 'c-other', '2024-01-02 11:10:00', 'INFO', TRUE)`,
+		); err != nil {
+			t.Fatalf("seed other workspace log %d: %v", i, err)
+		}
+	}
+
+	// Seed 20 unprocessed logs in ws-conc to be committed via ApplyClusteringBatch.
+	for i := 0; i < 20; i++ {
+		if _, err := a.DB.Conn.Exec(
+			`INSERT INTO logs (workspace_id, source_id, cluster_id, timestamp, level, processed) VALUES ('ws-conc', 'src1', NULL, ?, 'INFO', FALSE)`,
+			fmt.Sprintf("2024-01-02 11:%02d:00", i),
+		); err != nil {
+			t.Fatalf("seed unprocessed log %d: %v", i, err)
+		}
+	}
+
+	rows, err := a.DB.SelectUnprocessedLogs(20)
+	if err != nil {
+		t.Fatalf("SelectUnprocessedLogs: %v", err)
+	}
+	updates := make([]db.LogUpdate, 0, len(rows))
+	for _, r := range rows {
+		updates = append(updates, db.LogUpdate{
+			LogID:      r.ID,
+			Timestamp:  sql.NullString{String: "2024-01-02 11:30:00", Valid: true},
+			Level:      sql.NullString{String: "INFO", Valid: true},
+			FacetsJSON: "{}",
+			ClusterID:  sql.NullString{String: "c1", Valid: true},
+		})
+	}
+	increments := []db.ClusterIncrement{{WorkspaceID: "ws-conc", ClusterID: "c1", Template: "tmpl", Count: len(updates)}}
+
+	var wg sync.WaitGroup
+	errCh := make(chan error, 2)
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		if err := a.DB.ApplyClusteringBatch(updates, increments); err != nil {
+			errCh <- fmt.Errorf("ApplyClusteringBatch: %w", err)
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		if err := a.detectAnomalies("ws-conc"); err != nil {
+			errCh <- fmt.Errorf("detectAnomalies: %w", err)
+		}
+	}()
+	wg.Wait()
+	close(errCh)
+
+	for err := range errCh {
+		t.Fatal(err)
+	}
+
+	// ApplyClusteringBatch incremented 50 + 20 = 70; detectAnomalies must not regress it down to 20.
+	var count int
+	if err := a.DB.Conn.QueryRow(
+		`SELECT count FROM hourly_cluster_counts WHERE workspace_id = 'ws-conc' AND cluster_id = 'c1' AND hour_bucket = '2024-01-02 11'`,
+	).Scan(&count); err != nil {
+		t.Fatalf("query ws-conc count: %v", err)
+	}
+	if count != 70 {
+		t.Errorf("ws-conc hourly_cluster_counts = %d, want 70 (must not regress concurrent increment)", count)
+	}
+
+	// ws-other must not be touched by ws-conc healing.
+	var otherRows int
+	if err := a.DB.Conn.QueryRow(
+		`SELECT COUNT(*) FROM hourly_cluster_counts WHERE workspace_id = 'ws-other'`,
+	).Scan(&otherRows); err != nil {
+		t.Fatalf("query ws-other count: %v", err)
+	}
+	if otherRows != 0 {
+		t.Errorf("ws-other hourly_cluster_counts rows = %d, want 0", otherRows)
+	}
+}
+
+func BenchmarkDetectAnomalies_ConcurrentApplyClusteringBatch(b *testing.B) {
+	a, err := NewApp(db.MemoryDB)
+	if err != nil {
+		b.Fatalf("NewApp: %v", err)
+	}
+	b.Cleanup(func() { _ = a.Close() })
+	if a.Cluster != nil {
+		a.Cluster.Stop()
+	}
+
+	// Seed multi-workspace logs (50,000 rows across 10 background workspaces + 500 in target workspace).
+	if _, err := a.DB.Conn.Exec(`
+		INSERT INTO logs (workspace_id, source_id, cluster_id, timestamp, level, processed)
+		SELECT
+			'ws-bg-' || CAST(i % 10 AS VARCHAR),
+			'src-bg',
+			'c-' || CAST(i % 25 AS VARCHAR),
+			'2024-01-02 ' || LPAD(CAST((i % 12) AS VARCHAR), 2, '0') || ':15:00',
+			'INFO',
+			TRUE
+		FROM range(50000) t(i)
+	`); err != nil {
+		b.Fatalf("seed background workspace logs: %v", err)
+	}
+	if _, err := a.DB.Conn.Exec(`
+		INSERT INTO logs (workspace_id, source_id, cluster_id, timestamp, level, processed)
+		SELECT
+			'ws-target',
+			'src-target',
+			'c-' || CAST(i % 5 AS VARCHAR),
+			'2024-01-02 ' || LPAD(CAST((i % 12) AS VARCHAR), 2, '0') || ':20:00',
+			'INFO',
+			TRUE
+		FROM range(500) t(i)
+	`); err != nil {
+		b.Fatalf("seed target workspace logs: %v", err)
+	}
+
+	// Seed a small batch of logs in ws-target for ApplyClusteringBatch updates.
+	if _, err := a.DB.Conn.Exec(`
+		INSERT INTO logs (workspace_id, source_id, cluster_id, timestamp, level, processed)
+		SELECT 'ws-target', 'src-target', 'c-0', '2024-01-02 11:30:00', 'INFO', FALSE
+		FROM range(20) t(i)
+	`); err != nil {
+		b.Fatalf("seed batch logs: %v", err)
+	}
+	rows, err := a.DB.SelectUnprocessedLogs(20)
+	if err != nil {
+		b.Fatalf("SelectUnprocessedLogs: %v", err)
+	}
+	updates := make([]db.LogUpdate, 0, len(rows))
+	for _, r := range rows {
+		updates = append(updates, db.LogUpdate{
+			LogID:      r.ID,
+			Timestamp:  sql.NullString{String: "2024-01-02 11:30:00", Valid: true},
+			Level:      sql.NullString{String: "INFO", Valid: true},
+			FacetsJSON: "{}",
+			ClusterID:  sql.NullString{String: "c-0", Valid: true},
+		})
+	}
+	increments := []db.ClusterIncrement{{WorkspaceID: "ws-target", ClusterID: "c-0", Template: "tmpl", Count: len(updates)}}
+
+	key := anomalyThrottleKey(a, "ws-target")
+	stopCh := make(chan struct{})
+	startedCh := make(chan struct{})
+	var bgWg sync.WaitGroup
+	bgWg.Add(1)
+	go func() {
+		defer bgWg.Done()
+		first := true
+		for {
+			select {
+			case <-stopCh:
+				return
+			default:
+			}
+			anomalyThrottleMu.Lock()
+			delete(anomalyLastRun, key)
+			anomalyThrottleMu.Unlock()
+			if first {
+				close(startedCh)
+				first = false
+			}
+			_ = a.detectAnomalies("ws-target")
+		}
+	}()
+	<-startedCh
+	// Give the background goroutine a moment to enter detectAnomalies.
+	time.Sleep(5 * time.Millisecond)
+
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if err := a.DB.ApplyClusteringBatch(updates, increments); err != nil {
+			b.StopTimer()
+			close(stopCh)
+			bgWg.Wait()
+			b.Fatalf("ApplyClusteringBatch: %v", err)
+		}
+	}
+	b.StopTimer()
+
+	close(stopCh)
+	bgWg.Wait()
+}
