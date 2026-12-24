@@ -2,10 +2,13 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"path/filepath"
+	"regexp"
 	"strconv"
+	"strings"
 
 	"loglensai/backend-go/internal/drain3"
 )
@@ -14,6 +17,19 @@ import (
 // "global" (the default) or no workspace_id is supplied, matching api.py's
 // "__global__" sentinel.
 const drainGlobalKey = "__global__"
+
+// validDrainKeyRE restricts per-workspace Drain3 state keys to a strict
+// filename allowlist matching logstore's [A-Za-z0-9_-] convention so keys
+// cannot contain path separators, parent traversal segments, or control chars.
+var validDrainKeyRE = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
+// errInvalidDrainKey indicates a workspace key failed allowlist or containment
+// validation for a Drain3 state file path.
+var errInvalidDrainKey = errors.New("invalid workspace_id for drain state path")
+
+func isValidDrainWorkspaceKey(key string) bool {
+	return validDrainKeyRE.MatchString(key)
+}
 
 // GetDrainParser resolves (creating and lazily loading from disk if needed)
 // the shared drain3.Miner for workspaceID, honoring the `drain_template_scope`
@@ -31,6 +47,11 @@ func (a *App) GetDrainParser(workspaceID string) (*drain3.Miner, error) {
 	key := drainGlobalKey
 	if scope != "global" && workspaceID != "" {
 		key = workspaceID
+	}
+
+	statePath, err := a.drainStatePath(key)
+	if err != nil {
+		return nil, err
 	}
 
 	a.minersMu.Lock()
@@ -57,7 +78,7 @@ func (a *App) GetDrainParser(workspaceID string) (*drain3.Miner, error) {
 		return nil, fmt.Errorf("app: constructing drain miner for %q: %w", key, err)
 	}
 
-	if err := m.LoadFromFile(a.drainStatePath(key)); err != nil {
+	if err := m.LoadFromFile(statePath); err != nil {
 		log.Printf("[App] Failed to load drain state for %s: %v", key, err)
 	}
 
@@ -65,11 +86,39 @@ func (a *App) GetDrainParser(workspaceID string) (*drain3.Miner, error) {
 	return m, nil
 }
 
-func (a *App) drainStatePath(key string) string {
-	if key == drainGlobalKey {
-		return filepath.Join(a.drainDir, "global.state")
+func (a *App) drainStatePath(key string) (string, error) {
+	if a.drainDir == "" {
+		return "", fmt.Errorf("app: drain directory is not configured")
 	}
-	return filepath.Join(a.drainDir, "workspace_"+key+".state")
+
+	var filename string
+	if key == drainGlobalKey {
+		filename = "global.state"
+	} else {
+		if !isValidDrainWorkspaceKey(key) {
+			return "", fmt.Errorf("app: %w: %q", errInvalidDrainKey, key)
+		}
+		filename = "workspace_" + key + ".state"
+	}
+
+	absDir, err := filepath.Abs(filepath.Clean(a.drainDir))
+	if err != nil {
+		return "", fmt.Errorf("app: resolving drain directory: %w", err)
+	}
+	candidate, err := filepath.Abs(filepath.Clean(filepath.Join(absDir, filename)))
+	if err != nil {
+		return "", fmt.Errorf("app: resolving drain state path: %w", err)
+	}
+
+	rel, err := filepath.Rel(absDir, candidate)
+	if err != nil {
+		return "", fmt.Errorf("app: verifying drain state path containment: %w", err)
+	}
+	if rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return "", fmt.Errorf("app: %w: path escapes drain directory", errInvalidDrainKey)
+	}
+
+	return candidate, nil
 }
 
 // maskRuleJSON mirrors the `drain_masks` setting's on-disk JSON shape

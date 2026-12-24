@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"strconv"
 
 	"loglensai/backend-go/internal/db"
@@ -14,7 +15,11 @@ import (
 func (a *App) GetClusters(workspaceID string) (any, *models.RPCError) {
 	miner, err := a.GetDrainParser(workspaceID)
 	if err != nil {
-		return nil, &models.RPCError{Code: errInternal, Message: err.Error()}
+		code := errInternal
+		if errors.Is(err, errInvalidDrainKey) {
+			code = errInvalidParams
+		}
+		return nil, &models.RPCError{Code: code, Message: err.Error()}
 	}
 	clusters := miner.Clusters()
 

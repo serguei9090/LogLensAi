@@ -3,6 +3,7 @@ package app
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"math"
@@ -238,6 +239,13 @@ func (a *App) DeleteTemplate(id int) (any, *models.RPCError) {
 // GetDrainParser/drainStatePath already implement (see app.go) so this stays
 // consistent with how a parser is (re)created on next use.
 func (a *App) ResetTemplates(workspaceID string) (any, *models.RPCError) {
+	if workspaceID != "" && !isValidDrainWorkspaceKey(workspaceID) {
+		return nil, &models.RPCError{
+			Code:    errInvalidParams,
+			Message: fmt.Sprintf("invalid workspace_id %q", workspaceID),
+		}
+	}
+
 	settings := a.getSettings("")
 	scope := settings["drain_template_scope"]
 	if scope == "" {
@@ -249,11 +257,19 @@ func (a *App) ResetTemplates(workspaceID string) (any, *models.RPCError) {
 		key = workspaceID
 	}
 
+	path, err := a.drainStatePath(key)
+	if err != nil {
+		code := errInternal
+		if errors.Is(err, errInvalidDrainKey) {
+			code = errInvalidParams
+		}
+		return nil, &models.RPCError{Code: code, Message: err.Error()}
+	}
+
 	a.minersMu.Lock()
 	delete(a.miners, key)
 	a.minersMu.Unlock()
 
-	path := a.drainStatePath(key)
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 		log.Printf("[App] Failed to remove drain state file %s: %v", path, err)
 	}

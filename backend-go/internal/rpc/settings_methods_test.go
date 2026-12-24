@@ -2,8 +2,11 @@ package rpc
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 
+	"loglensai/backend-go/internal/app"
 	"loglensai/backend-go/internal/models"
 )
 
@@ -197,6 +200,55 @@ func TestResetTemplates_ClearsDrainState(t *testing.T) {
 	}
 	if result["scope"] != "global" {
 		t.Errorf("reset_templates scope = %v, want global (default drain_template_scope)", result["scope"])
+	}
+}
+
+func TestResetTemplates_RejectsPathTraversal(t *testing.T) {
+	runDir := t.TempDir()
+	dataDir := filepath.Join(runDir, "data")
+	if err := os.MkdirAll(dataDir, 0o755); err != nil {
+		t.Fatalf("MkdirAll dataDir: %v", err)
+	}
+
+	a, err := app.NewApp(filepath.Join(dataDir, "test.duckdb"))
+	if err != nil {
+		t.Fatalf("app.NewApp: %v", err)
+	}
+	t.Cleanup(func() { _ = a.Close() })
+
+	reg := NewRegistry()
+	RegisterStubs(reg)
+	RegisterSettingsMethods(reg, a)
+
+	dispatchOK(t, reg, "update_settings", models.UpdateSettingsRequest{
+		Settings: map[string]any{"drain_template_scope": "workspace"},
+	}, 1)
+
+	canaryPath := filepath.Join(runDir, "outside_canary.state")
+	if err := os.WriteFile(canaryPath, []byte(`{"clusters":[]}`), 0o644); err != nil {
+		t.Fatalf("WriteFile canary: %v", err)
+	}
+
+	for i, workspaceID := range []string{"/../../../outside_canary", "../escape"} {
+		raw, err := json.Marshal(map[string]any{"workspace_id": workspaceID})
+		if err != nil {
+			t.Fatalf("json.Marshal: %v", err)
+		}
+		resp := reg.Dispatch(models.JSONRPCRequest{
+			JSONRPC: "2.0",
+			ID:      i + 2,
+			Method:  "reset_templates",
+			Params:  raw,
+		})
+		if resp.Error == nil {
+			t.Fatalf("reset_templates(%q) succeeded (%+v), want RPC error", workspaceID, resp.Result)
+		}
+		if resp.Error.Code != CodeInvalidParams {
+			t.Errorf("reset_templates(%q) error code = %d, want %d", workspaceID, resp.Error.Code, CodeInvalidParams)
+		}
+		if _, err := os.Stat(canaryPath); err != nil {
+			t.Fatalf("canary file missing after reset_templates(%q): %v", workspaceID, err)
+		}
 	}
 }
 
