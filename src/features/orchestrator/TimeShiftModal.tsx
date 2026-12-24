@@ -6,6 +6,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -148,20 +149,24 @@ export function TimeShiftModal({
                   { label: "Mins", value: mins, set: setMins },
                   { label: "Secs", value: secs, set: setSecs },
                 ].map((unit) => (
-                  <div key={unit.label} className="space-y-1.5">
-                    <Label className="text-xs text-white/50 font-medium px-0.5 uppercase tracking-wider">
-                      {unit.label}
-                    </Label>
-                    <Input
-                      type="number"
-                      min="0"
-                      value={unit.value}
-                      onChange={(e) =>
-                        unit.set(Math.max(0, Number.parseInt(e.target.value, 10) || 0))
-                      }
-                      className="bg-white/5 border-white/10 text-center h-9 text-sm rounded-md focus:border-white/30 transition-all font-mono"
-                    />
-                  </div>
+                  <FormField
+                    key={unit.label}
+                    label={unit.label}
+                    labelClassName="text-xs text-white/50 font-medium px-0.5 uppercase tracking-wider"
+                  >
+                    {({ id }) => (
+                      <Input
+                        id={id}
+                        type="number"
+                        min="0"
+                        value={unit.value}
+                        onChange={(e) =>
+                          unit.set(Math.max(0, Number.parseInt(e.target.value, 10) || 0))
+                        }
+                        className="bg-white/5 border-white/10 text-center h-9 text-sm rounded-md focus:border-white/30 transition-all font-mono"
+                      />
+                    )}
+                  </FormField>
                 ))}
               </div>
 
@@ -219,32 +224,38 @@ export function TimeShiftModal({
               </div>
 
               <div className="space-y-4">
-                <div className="space-y-1.5">
-                  <div className="flex justify-between items-center">
-                    <Label className="text-xs text-white/50 font-medium px-0.5 uppercase tracking-wider">
-                      Inbound Time
-                    </Label>
+                <FormField
+                  label="Inbound Time"
+                  labelClassName="text-xs text-white/50 font-medium px-0.5 uppercase tracking-wider"
+                  headerRight={
                     <span className="text-xs text-white/30 font-mono">YYYY-MM-DD HH:MM:SS</span>
-                  </div>
-                  <Input
-                    placeholder="2024-05-25 00:00:21"
-                    value={originalTs}
-                    onChange={(e) => setOriginalTs(e.target.value)}
-                    className="bg-white/5 border-white/10 font-mono text-sm h-9 rounded-md focus:border-white/30 transition-all"
-                  />
-                </div>
+                  }
+                >
+                  {({ id }) => (
+                    <Input
+                      id={id}
+                      placeholder="2024-05-25 00:00:21"
+                      value={originalTs}
+                      onChange={(e) => setOriginalTs(e.target.value)}
+                      className="bg-white/5 border-white/10 font-mono text-sm h-9 rounded-md focus:border-white/30 transition-all"
+                    />
+                  )}
+                </FormField>
 
-                <div className="space-y-1.5">
-                  <Label className="text-xs text-white/50 font-medium px-0.5 uppercase tracking-wider">
-                    Target Synchronized Time
-                  </Label>
-                  <Input
-                    placeholder="2024-05-25 02:00:00"
-                    value={targetTs}
-                    onChange={(e) => setTargetTs(e.target.value)}
-                    className="bg-white/5 border-white/10 font-mono text-sm h-9 rounded-md focus:border-white/30 transition-all"
-                  />
-                </div>
+                <FormField
+                  label="Target Synchronized Time"
+                  labelClassName="text-xs text-white/50 font-medium px-0.5 uppercase tracking-wider"
+                >
+                  {({ id }) => (
+                    <Input
+                      id={id}
+                      placeholder="2024-05-25 02:00:00"
+                      value={targetTs}
+                      onChange={(e) => setTargetTs(e.target.value)}
+                      className="bg-white/5 border-white/10 font-mono text-sm h-9 rounded-md focus:border-white/30 transition-all"
+                    />
+                  )}
+                </FormField>
               </div>
             </TabsContent>
           </Tabs>

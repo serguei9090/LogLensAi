@@ -1,3 +1,4 @@
+import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
@@ -53,6 +54,7 @@ export function FilterBuilder({ filters, onChange }: FilterBuilderProps) {
     <div className="flex items-center gap-2 flex-wrap">
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger
+          aria-label={filters.length > 0 ? `Filters (${filters.length} active)` : "Filters"}
           className={cn(
             "inline-flex items-center gap-1.5 rounded-md px-2 2xl:px-2.5 py-1.5 text-xs font-medium transition-all border",
             open || filters.length > 0
@@ -132,13 +134,18 @@ export function FilterBuilder({ filters, onChange }: FilterBuilderProps) {
           {/* Value input */}
           <div className="px-3 pb-3">
             <div className="flex gap-2 items-center mt-1">
-              <Input
-                placeholder="Value..."
-                className="h-8 text-xs flex-1 bg-zinc-800 border-zinc-700 text-zinc-100 placeholder:text-zinc-600 focus-visible:ring-emerald-500/30"
-                value={value}
-                onChange={(e) => setValue(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && handleAdd()}
-              />
+              <FormField label="Filter value" hideLabel className="flex-1">
+                {({ id }) => (
+                  <Input
+                    id={id}
+                    placeholder="Value..."
+                    className="h-8 text-xs w-full bg-zinc-800 border-zinc-700 text-zinc-100 placeholder:text-zinc-600 focus-visible:ring-emerald-500/30"
+                    value={value}
+                    onChange={(e) => setValue(e.target.value)}
+                    onKeyDown={(e) => e.key === "Enter" && handleAdd()}
+                  />
+                )}
+              </FormField>
               <button
                 type="button"
                 aria-label="Add filter"

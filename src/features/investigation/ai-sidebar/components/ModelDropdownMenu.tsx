@@ -219,6 +219,7 @@ export function ModelDropdownMenu({
                       <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-3 text-text-muted pointer-events-none" />
                       <input
                         type="text"
+                        aria-label="Search models"
                         value={modelSearchQuery}
                         onChange={(e) => setModelSearchQuery(e.target.value)}
                         placeholder="Search models..."
@@ -229,6 +230,7 @@ export function ModelDropdownMenu({
                       {modelSearchQuery && (
                         <button
                           type="button"
+                          aria-label="Clear model search"
                           onClick={(e) => {
                             e.stopPropagation();
                             setModelSearchQuery("");

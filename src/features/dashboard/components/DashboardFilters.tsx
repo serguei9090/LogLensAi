@@ -111,6 +111,7 @@ export function DashboardFilters({
         <Button
           variant="outline"
           size="icon"
+          aria-label="Refresh data"
           onClick={onRefresh}
           title="Refresh Data"
           className="h-8 w-8 text-text-muted hover:text-primary border-white/5 hover:border-white/10 bg-bg-base/40 transition-all"

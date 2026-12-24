@@ -317,6 +317,7 @@ export function AISettingsSection({
                 </p>
               </div>
               <Switch
+                aria-label="Enable Log Search Tool"
                 checked={settings.ai_tool_search}
                 onCheckedChange={(checked) => update("ai_tool_search", checked)}
               />
@@ -330,6 +331,7 @@ export function AISettingsSection({
                 </p>
               </div>
               <Switch
+                aria-label="Enable Associative Memory"
                 checked={settings.ai_tool_memory}
                 onCheckedChange={(checked) => update("ai_tool_memory", checked)}
               />
@@ -363,6 +365,7 @@ export function AISettingsSection({
           </div>
         </div>
         <Switch
+          aria-label="Agentic MCP Server"
           checked={settings.mcp_server_enabled}
           onCheckedChange={(checked) => update("mcp_server_enabled", checked)}
         />

@@ -45,6 +45,7 @@ export function LayaHeaderBanner({
           {isEnabled ? "Active" : "Disabled"}
         </span>
         <Switch
+          aria-label="Enable Laya decision engine"
           checked={isEnabled}
           onCheckedChange={onToggleEnabled}
           className="data-[state=checked]:bg-primary"

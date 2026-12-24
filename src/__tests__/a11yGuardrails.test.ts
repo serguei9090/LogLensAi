@@ -48,6 +48,87 @@ const ALLOWED_CONTAINER_OUTLINE_NONE_FILES = new Set([
   "src/features/orchestrator/components/FusionFormView.tsx",
 ]);
 
+// Verified UI primitive wrappers that forward `id`, `aria-label`, and `aria-labelledby` via `{...props}`
+// and enforce accessible names at their own public TypeScript contract.
+const ALLOWED_FORM_CONTROL_WRAPPER_FILES = new Set([
+  "src/components/ui/input.tsx",
+  "src/components/ui/textarea.tsx",
+  "src/components/ui/switch.tsx",
+  "src/features/settings/components/SettingInput.tsx",
+]);
+
+// Verified button/trigger wrapper primitives that forward accessible-name props to their root element.
+const ALLOWED_BUTTON_WRAPPER_FILES = new Set([
+  "src/components/ui/button.tsx",
+  "src/components/ui/popover.tsx",
+  "src/components/ui/tooltip.tsx",
+  "src/components/common/IconButton.tsx",
+]);
+
+function findOpeningTagEnd(source: string, startIdx: number, prefixLen: number): number {
+  let idx = startIdx + prefixLen;
+  let braceDepth = 0;
+  let inString: string | null = null;
+  while (idx < source.length) {
+    const ch = source[idx];
+    if (inString) {
+      if (ch === "\\" && idx + 1 < source.length) {
+        idx += 2;
+        continue;
+      }
+      if (ch === inString) {
+        inString = null;
+      }
+    } else if (ch === '"' || ch === "'" || ch === "`") {
+      inString = ch;
+    } else if (ch === "{") {
+      braceDepth++;
+    } else if (ch === "}") {
+      braceDepth = Math.max(0, braceDepth - 1);
+    } else if (ch === ">" && braceDepth === 0) {
+      return idx;
+    }
+    idx++;
+  }
+  return source.length - 1;
+}
+
+function findMatchingClosingTag(source: string, tagName: string, bodyStartIdx: number): number {
+  const tokenRegex = new RegExp(`<(\\/?)${tagName}\\b`, "g");
+  tokenRegex.lastIndex = bodyStartIdx;
+  let depth = 1;
+  for (const match of source.matchAll(tokenRegex)) {
+    const idx = match.index ?? 0;
+    const isClosing = match[1] === "/";
+    if (isClosing) {
+      depth--;
+      if (depth === 0) {
+        return idx;
+      }
+    } else {
+      const endIdx = findOpeningTagEnd(source, idx, match[0].length);
+      if (source[endIdx - 1] !== "/") {
+        depth++;
+      }
+    }
+  }
+  return -1;
+}
+
+function hasVisibleTextContent(jsxBody: string): boolean {
+  if (/\bsr-only\b/.test(jsxBody)) {
+    return true;
+  }
+  // Remove inline <svg>...</svg> blocks
+  let cleaned = jsxBody.replace(/<svg\b[\s\S]*?<\/svg>/gi, "");
+  // Remove self-closing tags (e.g. Lucide icons like <Plus className="..." />)
+  cleaned = cleaned.replace(/<[A-Za-z][\w.]*(?:\s[^<>]*?)?\/>/g, "");
+  // Remove remaining HTML/JSX open and close tags (e.g. <span>, <div>)
+  cleaned = cleaned.replace(/<\/?[A-Za-z][\w.]*(?:\s[^<>]*?)?>/g, "");
+  // Check if any non-whitespace characters remain (literal text or JSX expressions like {label})
+  return cleaned.trim().length > 0;
+}
+
 describe("Accessibility static guardrails", () => {
   const files = collectSourceFiles(SRC_ROOT);
 
@@ -238,6 +319,169 @@ describe("Accessibility static guardrails", () => {
     expect(
       violations,
       `Found unlabeled <Progress> usage(s) — provide aria-label, aria-labelledby, or a <ProgressLabel> child:\n${violations.join("\n")}`,
+    ).toEqual([]);
+  });
+
+  it("forbids unlabeled <Input>, <Textarea>, <Switch>, <select>, raw <input>, and raw <textarea> controls (WCAG 4.1.2 / 1.3.1 / 3.3.2)", () => {
+    const violations: string[] = [];
+    const controlTagRegex = /<(Input|Textarea|Switch|select|input|textarea)\b/g;
+
+    for (const file of files) {
+      const relPath = relative(process.cwd(), file);
+      if (ALLOWED_FORM_CONTROL_WRAPPER_FILES.has(relPath)) {
+        continue;
+      }
+      const source = stripComments(readFileSync(file, "utf8"));
+      for (const match of source.matchAll(controlTagRegex)) {
+        const tagName = match[1];
+        const startIdx = match.index ?? 0;
+        const lineNumber = source.slice(0, startIdx).split("\n").length;
+        const endIdx = findOpeningTagEnd(source, startIdx, match[0].length);
+        const openingTag = source.slice(startIdx, endIdx + 1);
+
+        // Hidden inputs are not user-facing controls
+        if (tagName === "input" && /\btype\s*=\s*["']hidden["']/.test(openingTag)) {
+          continue;
+        }
+
+        const hasAccessibleName =
+          /\baria-label\s*=/.test(openingTag) ||
+          /\baria-labelledby\s*=/.test(openingTag) ||
+          /\bid\s*=/.test(openingTag) ||
+          /"aria-label"\s*:/.test(openingTag) ||
+          /"aria-labelledby"\s*:/.test(openingTag);
+
+        if (!hasAccessibleName) {
+          violations.push(`${relPath}:${lineNumber}: <${tagName}> missing accessible name`);
+        }
+      }
+    }
+
+    expect(
+      violations,
+      `Found unlabeled form control(s) — use <FormField> or provide id + <Label htmlFor>, aria-label, or aria-labelledby:\n${violations.join("\n")}`,
+    ).toEqual([]);
+  });
+
+  it("forbids icon-only buttons and triggers without aria-label, aria-labelledby, or sr-only text (WCAG 4.1.2)", () => {
+    const violations: string[] = [];
+    const triggerTagRegex = /<(Button|button|PopoverTrigger|TooltipTrigger)\b/g;
+
+    for (const file of files) {
+      const relPath = relative(process.cwd(), file);
+      if (ALLOWED_BUTTON_WRAPPER_FILES.has(relPath)) {
+        continue;
+      }
+      const source = stripComments(readFileSync(file, "utf8"));
+      for (const match of source.matchAll(triggerTagRegex)) {
+        const tagName = match[1];
+        const startIdx = match.index ?? 0;
+        const lineNumber = source.slice(0, startIdx).split("\n").length;
+        const endIdx = findOpeningTagEnd(source, startIdx, match[0].length);
+        const openingTag = source.slice(startIdx, endIdx + 1);
+
+        const hasAriaLabel =
+          /\baria-label\s*=/.test(openingTag) || /\baria-labelledby\s*=/.test(openingTag);
+        if (hasAriaLabel) {
+          continue;
+        }
+
+        const isIconSizedButton =
+          tagName === "Button" && /\bsize\s*=\s*["']icon(?:-(?:xs|sm|lg))?["']/.test(openingTag);
+        const isSelfClosing = openingTag.endsWith("/>");
+
+        if (isIconSizedButton) {
+          violations.push(
+            `${relPath}:${lineNumber}: <Button size="icon*"> missing aria-label or aria-labelledby`,
+          );
+          continue;
+        }
+
+        if (isSelfClosing) {
+          // Base UI `render={...}` delegates element & accessible name to the rendered element
+          // or receives children from a parent wrapper like `DialogPrimitive.Close render={<Button />}`.
+          const isBaseUiRenderProp =
+            /\brender\s*=/.test(openingTag) ||
+            /render\s*=\s*\{\s*$/.test(source.slice(Math.max(0, startIdx - 20), startIdx));
+          if (isBaseUiRenderProp) {
+            continue;
+          }
+          // Self-closing button/trigger (e.g. color swatch) has no text children
+          violations.push(
+            `${relPath}:${lineNumber}: self-closing <${tagName} /> missing aria-label or aria-labelledby`,
+          );
+          continue;
+        }
+
+        const closeIdx = findMatchingClosingTag(source, tagName, endIdx + 1);
+        if (closeIdx === -1) {
+          continue;
+        }
+        const body = source.slice(endIdx + 1, closeIdx);
+        if (!hasVisibleTextContent(body)) {
+          violations.push(
+            `${relPath}:${lineNumber}: icon-only <${tagName}> missing aria-label or aria-labelledby`,
+          );
+        }
+      }
+    }
+
+    expect(
+      violations,
+      `Found unlabeled icon-only button/trigger(s) — use <IconButton> or add aria-label / aria-labelledby:\n${violations.join("\n")}`,
+    ).toEqual([]);
+  });
+
+  it("forbids responsive hidden-label triggers without aria-label or aria-labelledby (WCAG 4.1.2)", () => {
+    const violations: string[] = [];
+    const triggerTagRegex = /<(Button|button|PopoverTrigger|TooltipTrigger)\b/g;
+    const responsiveHiddenRegex =
+      /\bhidden\s+(?:sm|md|lg|xl|2xl):(?:inline|inline-block|inline-flex|block|flex)\b/;
+
+    for (const file of files) {
+      const relPath = relative(process.cwd(), file);
+      if (ALLOWED_BUTTON_WRAPPER_FILES.has(relPath)) {
+        continue;
+      }
+      const source = stripComments(readFileSync(file, "utf8"));
+      for (const match of source.matchAll(triggerTagRegex)) {
+        const tagName = match[1];
+        const startIdx = match.index ?? 0;
+        const lineNumber = source.slice(0, startIdx).split("\n").length;
+        const endIdx = findOpeningTagEnd(source, startIdx, match[0].length);
+        const openingTag = source.slice(startIdx, endIdx + 1);
+
+        if (/\baria-label\s*=/.test(openingTag) || /\baria-labelledby\s*=/.test(openingTag)) {
+          continue;
+        }
+        if (openingTag.endsWith("/>")) {
+          continue;
+        }
+
+        const closeIdx = findMatchingClosingTag(source, tagName, endIdx + 1);
+        if (closeIdx === -1) {
+          continue;
+        }
+        const body = source.slice(endIdx + 1, closeIdx);
+        if (responsiveHiddenRegex.test(body)) {
+          // Strip elements hidden below a responsive breakpoint; if no visible text remains,
+          // the trigger becomes icon-only below that breakpoint and requires aria-label.
+          const bodyWithoutResponsiveHidden = body.replace(
+            /<([A-Za-z][\w.]*)\b[^>]*\bhidden\s+(?:sm|md|lg|xl|2xl):(?:inline|inline-block|inline-flex|block|flex)\b[^>]*>[\s\S]*?<\/\1>/g,
+            "",
+          );
+          if (!hasVisibleTextContent(bodyWithoutResponsiveHidden)) {
+            violations.push(
+              `${relPath}:${lineNumber}: responsive <${tagName}> hides label text below breakpoint without aria-label`,
+            );
+          }
+        }
+      }
+    }
+
+    expect(
+      violations,
+      `Found responsive trigger(s) hiding text below a breakpoint without aria-label:\n${violations.join("\n")}`,
     ).toEqual([]);
   });
 });

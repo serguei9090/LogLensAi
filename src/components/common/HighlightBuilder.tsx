@@ -1,3 +1,5 @@
+import { IconButton } from "@/components/common/IconButton";
+import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
@@ -53,6 +55,9 @@ export function HighlightBuilder({ highlights, onChange }: HighlightBuilderProps
     <div className="flex items-center gap-2 flex-wrap">
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger
+          aria-label={
+            highlights.length > 0 ? `Highlights (${highlights.length} active)` : "Highlights"
+          }
           className={cn(
             "inline-flex items-center gap-1.5 rounded-md px-2 2xl:px-2.5 py-1.5 text-xs font-medium transition-all border",
             open || highlights.length > 0
@@ -87,6 +92,7 @@ export function HighlightBuilder({ highlights, onChange }: HighlightBuilderProps
               {/* Custom Color Picker Trigger */}
               <Popover>
                 <PopoverTrigger
+                  aria-label="Custom color"
                   title="Custom Color"
                   className="w-5 h-5 rounded-full border border-dashed border-zinc-500 hover:border-zinc-300 flex items-center justify-center transition-colors"
                 >
@@ -108,19 +114,21 @@ export function HighlightBuilder({ highlights, onChange }: HighlightBuilderProps
                       />
                       <div className="flex-1 flex gap-1.5">
                         <Input
+                          aria-label="Custom hex color"
                           value={pendingColor}
                           onChange={(e) => setPendingColor(e.target.value)}
                           className="h-8 text-xs font-mono bg-zinc-800 border-zinc-700 text-zinc-200 uppercase px-2 focus-visible:ring-1 focus-visible:ring-amber-500/50"
                           placeholder="#000000"
                         />
-                        <button
-                          type="button"
+                        <IconButton
+                          icon={<Check className="h-3.5 w-3.5 text-white" />}
+                          label="Confirm custom color"
+                          showTooltip={false}
+                          variant="ghost"
                           onClick={handleConfirmCustomColor}
                           className="h-8 w-8 rounded-md bg-amber-600 hover:bg-amber-500 flex items-center justify-center transition-all shadow-lg shadow-amber-900/20 active:scale-95"
                           title="Confirm color"
-                        >
-                          <Check className="h-3.5 w-3.5 text-white" />
-                        </button>
+                        />
                       </div>
                     </div>
                   </div>
@@ -132,9 +140,11 @@ export function HighlightBuilder({ highlights, onChange }: HighlightBuilderProps
                 <button
                   key={c}
                   type="button"
+                  aria-label={`Select custom color ${c}`}
+                  aria-pressed={color === c}
                   onClick={() => setColor(c)}
                   className={cn(
-                    "w-5 h-5 rounded-full transition-all border-2",
+                    "w-5 h-5 rounded-full transition-all border-2 focus-ring",
                     color === c
                       ? "border-white scale-110 shadow-md"
                       : "border-transparent hover:scale-105 hover:border-zinc-500",
@@ -151,10 +161,12 @@ export function HighlightBuilder({ highlights, onChange }: HighlightBuilderProps
                 <button
                   key={c.hex}
                   type="button"
+                  aria-label={`Select color ${c.name}`}
+                  aria-pressed={color === c.hex}
                   onClick={() => setColor(c.hex)}
                   title={c.name}
                   className={cn(
-                    "w-5 h-5 rounded-full transition-all border-2",
+                    "w-5 h-5 rounded-full transition-all border-2 focus-ring",
                     color === c.hex
                       ? "border-white scale-110 shadow-md"
                       : "border-transparent hover:scale-105 hover:border-zinc-500",
@@ -167,29 +179,35 @@ export function HighlightBuilder({ highlights, onChange }: HighlightBuilderProps
 
           {/* Term input */}
           <div className="px-3 pb-3">
-            <p className="text-xs uppercase tracking-wider text-zinc-600 mb-1.5 font-medium">
-              Term
-            </p>
-            <div className="flex gap-2 items-center">
-              <div
-                className="w-3 h-3 rounded-full shrink-0 border border-white/20 shadow-sm"
-                style={{ backgroundColor: color }}
-              />
-              <Input
-                placeholder="Term to highlight..."
-                className="h-8 text-xs flex-1 bg-zinc-800 border-zinc-700 text-zinc-100 placeholder:text-zinc-600 focus-visible:ring-amber-500/30"
-                value={term}
-                onChange={(e) => setTerm(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && handleAdd()}
-              />
-              <button
-                type="button"
-                onClick={handleAdd}
-                className="h-8 w-8 rounded-md bg-amber-600 hover:bg-amber-500 flex items-center justify-center transition-colors shrink-0"
-              >
-                <Plus className="h-4 w-4 text-white" />
-              </button>
-            </div>
+            <FormField
+              label="Term"
+              labelClassName="text-xs uppercase tracking-wider text-zinc-600 font-medium"
+            >
+              {({ id }) => (
+                <div className="flex gap-2 items-center">
+                  <div
+                    className="w-3 h-3 rounded-full shrink-0 border border-white/20 shadow-sm"
+                    style={{ backgroundColor: color }}
+                  />
+                  <Input
+                    id={id}
+                    placeholder="Term to highlight..."
+                    className="h-8 text-xs flex-1 bg-zinc-800 border-zinc-700 text-zinc-100 placeholder:text-zinc-600 focus-visible:ring-amber-500/30"
+                    value={term}
+                    onChange={(e) => setTerm(e.target.value)}
+                    onKeyDown={(e) => e.key === "Enter" && handleAdd()}
+                  />
+                  <IconButton
+                    icon={<Plus className="h-4 w-4 text-white" />}
+                    label="Add highlight term"
+                    showTooltip={false}
+                    variant="ghost"
+                    onClick={handleAdd}
+                    className="h-8 w-8 rounded-md bg-amber-600 hover:bg-amber-500 flex items-center justify-center transition-colors shrink-0"
+                  />
+                </div>
+              )}
+            </FormField>
           </div>
 
           {/* Active highlights list */}
@@ -215,13 +233,15 @@ export function HighlightBuilder({ highlights, onChange }: HighlightBuilderProps
                     style={{ backgroundColor: h.color }}
                   />
                   <span className="text-xs text-zinc-200 font-mono flex-1 truncate">{h.term}</span>
-                  <button
-                    type="button"
+                  <IconButton
+                    icon={<X className="h-3 w-3" />}
+                    label={`Remove highlight ${h.term}`}
+                    showTooltip={false}
+                    size="icon-xs"
+                    variant="ghost"
                     onClick={() => handleRemove(h.id)}
-                    className="text-zinc-600 hover:text-red-400 transition-colors"
-                  >
-                    <X className="h-3 w-3" />
-                  </button>
+                    className="h-5 w-5 text-zinc-600 hover:text-red-400 hover:bg-transparent transition-colors"
+                  />
                 </div>
               ))}
             </div>

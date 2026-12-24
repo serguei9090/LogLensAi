@@ -123,7 +123,13 @@ export function LogToolbar({
       <div className="flex items-center gap-3 shrink-0">
         <StatusDot active={status} />
 
-        <Button size="icon" onClick={onImportOpen} className="size-8 shrink-0" title="Import Logs">
+        <Button
+          size="icon"
+          aria-label="Import Logs"
+          onClick={onImportOpen}
+          className="size-8 shrink-0"
+          title="Import Logs"
+        >
           <Upload className="size-4" />
         </Button>
 
@@ -132,6 +138,7 @@ export function LogToolbar({
             <Button
               variant="outline"
               size="icon"
+              aria-label="Export Logs"
               onClick={onExport}
               disabled={!_activeSourceId}
               className="size-8 shrink-0 bg-bg-surface-bright/50 border-border-subtle text-text-muted hover:text-text-primary"
@@ -142,6 +149,7 @@ export function LogToolbar({
 
             <Button
               variant="outline"
+              aria-label="Orchestrate Streams"
               onClick={onOrchestrateOpen}
               disabled={!_activeSourceId}
               className="gap-2 px-2.5 2xl:px-3 py-1.5 text-xs font-bold shrink-0 border-violet-500/20 bg-violet-500/10 text-violet-400 hover:bg-violet-500/20 hover:border-violet-500/40 disabled:opacity-50 disabled:pointer-events-none"
@@ -154,6 +162,7 @@ export function LogToolbar({
             <Button
               variant="outline"
               size="icon"
+              aria-label={facetSidebarCollapsed ? "Show Facets" : "Hide Facets"}
               onClick={toggleFacetSidebar}
               disabled={!_activeSourceId}
               className={cn(
@@ -170,6 +179,7 @@ export function LogToolbar({
             <Button
               variant="outline"
               size="icon"
+              aria-label={columnManagerCollapsed ? "Show Column Manager" : "Hide Column Manager"}
               onClick={toggleColumnManager}
               disabled={!_activeSourceId}
               className={cn(
@@ -217,6 +227,7 @@ export function LogToolbar({
           <div className="w-full max-w-sm shrink-0">
             <SearchBar
               ref={searchRef}
+              ariaLabel="Search logs"
               value={searchQuery}
               onChange={onSearch}
               disabled={!_activeSourceId}
