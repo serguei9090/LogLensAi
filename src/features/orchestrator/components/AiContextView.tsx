@@ -28,7 +28,7 @@ export function AiContextView({ tempContext, setTempContext, onBack }: AiContext
             value={tempContext}
             onChange={(e) => setTempContext(e.target.value)}
             placeholder="Define schemas or domains..."
-            className="w-full min-h-[300px] bg-white/[0.02] border border-white/10 rounded-lg p-4 text-sm text-white/80 focus-ring transition-all placeholder:text-white/20 custom-scrollbar font-mono resize-none"
+            className="w-full min-h-[300px] bg-white/[0.02] border border-white/10 rounded-lg p-4 text-sm text-white/80 focus-ring transition-all placeholder:text-text-muted custom-scrollbar font-mono resize-none"
           />
         )}
       </FormField>

@@ -25,7 +25,7 @@ export function OrchestratorHeader({ view, onClose }: OrchestratorHeaderProps) {
           <DialogTitle className="text-base font-semibold text-white/90 tracking-tight">
             Orchestrator
           </DialogTitle>
-          <p className="text-xs text-white/40 uppercase tracking-widest mt-0.5">
+          <p className="text-xs text-text-muted uppercase tracking-widest mt-0.5">
             {VIEW_TITLES[view]}
           </p>
         </div>
@@ -35,7 +35,7 @@ export function OrchestratorHeader({ view, onClose }: OrchestratorHeaderProps) {
         data-testid="close-orchestrator"
         aria-label="Close Orchestrator"
         onClick={onClose}
-        className="p-2 hover:bg-white/10 rounded-md transition-all text-white/40 hover:text-white"
+        className="p-2 hover:bg-white/10 rounded-md transition-all text-text-muted hover:text-white"
       >
         <X className="size-4" />
       </button>

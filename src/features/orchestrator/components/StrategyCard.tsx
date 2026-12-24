@@ -21,7 +21,7 @@ export function StrategyCard({ icon, name, description, onClick }: StrategyCardP
         <p className="text-sm font-medium text-white/90 group-hover:text-white transition-colors truncate">
           {name}
         </p>
-        <p className="text-xs text-white/40 leading-relaxed truncate">{description}</p>
+        <p className="text-xs text-text-muted leading-relaxed truncate">{description}</p>
       </div>
     </Button>
   );
