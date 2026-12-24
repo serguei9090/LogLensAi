@@ -77,10 +77,21 @@ func (a *App) StartSSHTail(req models.StartSSHTailRequest) (any, *models.RPCErro
 	}
 
 	ingestorKey := "ingestor:ssh:" + effSourceID
-	if _, ok := a.sshIngestor(ingestorKey); !ok {
-		loader := ingestion.NewSSHLoader(req.Host, port, req.Username, password, effFilepath, effSourceID, a.Shared)
-		a.registerSSHIngestor(ingestorKey, loader)
-		loader.Start()
+	var loader *ingestion.SSHLoader
+	if existing, ok := a.sshIngestor(ingestorKey); !ok || !existing.Running() {
+		loader = ingestion.NewSSHLoader(req.Host, port, req.Username, password, effFilepath, effSourceID, a.Shared)
+		if req.KnownHostsPath != nil {
+			loader.KnownHostsPath = *req.KnownHostsPath
+		}
+		if req.HostKey != nil {
+			loader.HostKey = *req.HostKey
+		}
+		if err := loader.Connect(); err != nil {
+			return nil, &models.RPCError{
+				Code:    errInternal,
+				Message: fmt.Sprintf("SSH connection failed: %v", err),
+			}
+		}
 	}
 
 	subscriber := ingestion.NewFileTailer(effFilepath, effWorkspaceID, a.DB, a.Shared, effSourceID)
@@ -88,6 +99,20 @@ func (a *App) StartSSHTail(req models.StartSSHTailRequest) (any, *models.RPCErro
 	a.tailers[key] = subscriber
 	a.tailersMu.Unlock()
 	subscriber.Start()
+
+	if loader != nil {
+		a.registerSSHIngestor(ingestorKey, loader)
+		if err := loader.Start(); err != nil {
+			subscriber.Stop()
+			a.tailersMu.Lock()
+			delete(a.tailers, key)
+			a.tailersMu.Unlock()
+			return nil, &models.RPCError{
+				Code:    errInternal,
+				Message: fmt.Sprintf("SSH tail failed to start: %v", err),
+			}
+		}
+	}
 
 	return map[string]any{"status": "started", "source_id": effSourceID}, nil
 }
