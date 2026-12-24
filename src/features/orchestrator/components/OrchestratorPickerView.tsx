@@ -33,7 +33,7 @@ export function OrchestratorPickerView({
   return (
     <div className="space-y-8 animate-in fade-in slide-in-from-right-2 duration-300">
       <div className="space-y-3">
-        <p className="text-xs text-white/40 font-medium px-0.5 uppercase tracking-widest">
+        <p className="text-xs text-text-muted font-medium px-0.5 uppercase tracking-widest">
           Visualizers
         </p>
         <div className="grid gap-2">
@@ -65,7 +65,7 @@ export function OrchestratorPickerView({
                   <span className="block text-sm font-medium text-white/90 group-hover:text-white transition-colors">
                     {layer.label}
                   </span>
-                  <span className="block text-xs text-white/40">{layer.desc}</span>
+                  <span className="block text-xs text-text-muted">{layer.desc}</span>
                 </div>
               </div>
               <Switch
@@ -79,21 +79,24 @@ export function OrchestratorPickerView({
       </div>
 
       <div className="space-y-3">
-        <p className="text-xs text-white/40 font-medium px-0.5 uppercase tracking-widest">
+        <p className="text-xs text-text-muted font-medium px-0.5 uppercase tracking-widest">
           Intelligence
         </p>
         <div className="flex items-center justify-between p-3 rounded-lg border border-white/5 bg-white/[0.02] hover:bg-white/[0.04] transition-all group">
           <div className="flex items-center gap-3">
             <div className="size-8 rounded-md bg-white/5 border border-white/10 flex items-center justify-center group-hover:bg-white/10 transition-all">
               <Sparkles
-                className={cn("size-4", workspaceGlobalContext ? "text-white/80" : "text-white/40")}
+                className={cn(
+                  "size-4",
+                  workspaceGlobalContext ? "text-white/80" : "text-text-muted",
+                )}
               />
             </div>
             <div className="space-y-0.5">
               <span className="block text-sm font-medium text-white/90 group-hover:text-white transition-colors">
                 Knowledge Base
               </span>
-              <span className="block text-xs text-white/40 max-w-[140px] truncate">
+              <span className="block text-xs text-text-muted max-w-[140px] truncate">
                 {workspaceGlobalContext ? "Context active" : "Inject structure"}
               </span>
             </div>
@@ -109,20 +112,22 @@ export function OrchestratorPickerView({
       </div>
 
       <div className="space-y-3">
-        <p className="text-xs text-white/40 font-medium px-0.5 uppercase tracking-widest">
+        <p className="text-xs text-text-muted font-medium px-0.5 uppercase tracking-widest">
           Engine Performance
         </p>
         <div className="grid gap-2">
           <div className="flex items-center justify-between p-3 rounded-lg border border-white/5 bg-white/[0.02] hover:bg-white/[0.04] transition-all group">
             <div className="flex items-center gap-3">
-              <div className="size-8 rounded-md bg-white/5 border border-white/10 flex items-center justify-center group-hover:bg-white/10 transition-all text-white/40 group-hover:text-white">
+              <div className="size-8 rounded-md bg-white/5 border border-white/10 flex items-center justify-center group-hover:bg-white/10 transition-all text-text-muted group-hover:text-white">
                 <Cpu className="size-4" />
               </div>
               <div className="space-y-0.5">
                 <span className="block text-sm font-medium text-white/90 group-hover:text-white transition-colors">
                   Enable Clustering
                 </span>
-                <span className="block text-xs text-white/40 truncate">Drain3 Pattern Mining</span>
+                <span className="block text-xs text-text-muted truncate">
+                  Drain3 Pattern Mining
+                </span>
               </div>
             </div>
             <Switch
@@ -135,17 +140,19 @@ export function OrchestratorPickerView({
       </div>
 
       <div className="space-y-3">
-        <p className="text-xs text-white/40 font-medium px-0.5 uppercase tracking-widest">Engine</p>
+        <p className="text-xs text-text-muted font-medium px-0.5 uppercase tracking-widest">
+          Engine
+        </p>
         <div className="flex items-center justify-between p-3 rounded-lg border border-white/5 bg-white/[0.02] hover:bg-white/[0.04] transition-all group">
           <div className="flex items-center gap-3">
-            <div className="size-8 rounded-md bg-white/5 border border-white/10 flex items-center justify-center group-hover:bg-white/10 transition-all text-white/40 group-hover:text-white">
+            <div className="size-8 rounded-md bg-white/5 border border-white/10 flex items-center justify-center group-hover:bg-white/10 transition-all text-text-muted group-hover:text-white">
               <Layers className="size-4" />
             </div>
             <div className="space-y-0.5">
               <span className="block text-sm font-medium text-white/90 group-hover:text-white transition-colors">
                 Core Parser
               </span>
-              <span className="block text-xs text-white/40 truncate">Drain3 Configuration</span>
+              <span className="block text-xs text-text-muted truncate">Drain3 Configuration</span>
             </div>
           </div>
           <button
@@ -159,7 +166,7 @@ export function OrchestratorPickerView({
       </div>
 
       <div className="space-y-3">
-        <p className="text-xs text-white/40 font-medium px-0.5 uppercase tracking-widest">
+        <p className="text-xs text-text-muted font-medium px-0.5 uppercase tracking-widest">
           Operations
         </p>
         <div className="grid gap-2">
