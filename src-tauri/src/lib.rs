@@ -6,10 +6,14 @@ use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-  tauri::Builder::default()
+  let builder = tauri::Builder::default()
     .plugin(tauri_plugin_shell::init())
-    .plugin(tauri_plugin_dialog::init())
-    .plugin(tauri_plugin_mcp_bridge::init())
+    .plugin(tauri_plugin_dialog::init());
+
+  #[cfg(all(debug_assertions, feature = "mcp-bridge"))]
+  let builder = builder.plugin(tauri_plugin_mcp_bridge::init());
+
+  builder
     .manage(SidecarManager::new())
     .invoke_handler(tauri::generate_handler![
       bridge::dispatch_sidecar,

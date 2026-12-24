@@ -3,5 +3,17 @@
   "identifier": "default",
   "description": "enables the default permissions",
   "windows": ["main"],
-  "permissions": ["core:default", "dialog:default", "shell:default", "mcp-bridge:default"]
+  "permissions": [
+    "core:default",
+    "dialog:default",
+    {
+      "identifier": "shell:allow-execute",
+      "allow": [
+        {
+          "name": "sidecar",
+          "sidecar": true
+        }
+      ]
+    }
+  ]
 }
