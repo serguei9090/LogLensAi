@@ -1,6 +1,8 @@
 // Assume Role: Frontend Engineer (@frontend)
 
 import type { NavTab } from "@/App";
+import { flattenFolders } from "@/components/common/MoveSourceMenu";
+import { useAnnounce } from "@/components/ui/live-announcer";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { callSidecar } from "@/lib/hooks/useSidecarBridge";
 import { type IngestionJob, useIngestionStore } from "@/store/ingestion";
@@ -77,6 +79,7 @@ export function AppLayout({
   activeFolderId,
 }: AppLayoutProps) {
   const moveSource = useWorkspaceStore((state) => state.moveSource);
+  const { announce } = useAnnounce();
 
   const pointerSensor = useSensor(CustomPointerSensor, POINTER_SENSOR_OPTIONS);
   const keyboardSensor = useSensor(KeyboardSensor);
@@ -142,7 +145,21 @@ export function AppLayout({
           ? null
           : rawOverId.replace(/^(sidebar-folder-|explorer-folder-)/, "");
 
-      moveSource(sourceId, targetFolderId);
+      const activeWorkspace = workspaces.find((w) => w.id === activeWorkspaceId);
+      const sourceName =
+        activeWorkspace?.sources.find((s) => s.id === sourceId)?.name ?? "Log source";
+      const targetName =
+        targetFolderId === null
+          ? "Workspace root"
+          : (flattenFolders(activeWorkspace?.hierarchy).find((f) => f.id === targetFolderId)
+              ?.name ?? "folder");
+
+      void moveSource(sourceId, targetFolderId).then(() => {
+        announce(`Moved ${sourceName} to ${targetName}.`, {
+          politeness: "polite",
+          force: true,
+        });
+      });
     }
   };
 
