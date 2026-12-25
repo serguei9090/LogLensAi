@@ -1,5 +1,8 @@
 import { AddColumnModal } from "@/components/common/AddColumnModal";
+import { ReorderControls } from "@/components/common/ReorderControls";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { useAnnounce } from "@/components/ui/live-announcer";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 import { useUIStore } from "@/store/uiStore";
@@ -7,6 +10,7 @@ import { useUIStore } from "@/store/uiStore";
 import {
   DndContext,
   type DragEndEvent,
+  KeyboardSensor,
   PointerSensor,
   closestCenter,
   useSensor,
@@ -15,6 +19,7 @@ import {
 import {
   SortableContext,
   arrayMove,
+  sortableKeyboardCoordinates,
   useSortable,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
@@ -30,6 +35,10 @@ interface SortableColumnRowProps {
   readonly label: string;
   readonly visible: boolean;
   readonly badge?: "built-in" | "auto" | "user";
+  readonly canMoveUp: boolean;
+  readonly canMoveDown: boolean;
+  readonly onMoveUp: () => void;
+  readonly onMoveDown: () => void;
   readonly onToggle: () => void;
   readonly onDelete?: () => void;
 }
@@ -39,6 +48,10 @@ function SortableColumnRow({
   label,
   visible,
   badge,
+  canMoveUp,
+  canMoveDown,
+  onMoveUp,
+  onMoveDown,
   onToggle,
   onDelete,
 }: SortableColumnRowProps) {
@@ -74,62 +87,37 @@ function SortableColumnRow({
         isDragging && "border-primary/20 bg-white/[0.06] shadow-lg cursor-grabbing",
       )}
     >
-      {/* Drag handle */}
-      <span
+      {/* Focusable drag handle */}
+      <button
+        type="button"
+        aria-label={`Drag to reorder ${label} column`}
         {...attributes}
         {...listeners}
-        className="cursor-grab active:cursor-grabbing text-text-muted hover:text-text-muted transition-colors p-1"
-        title="Drag to reorder column"
+        className="h-6 w-6 flex items-center justify-center rounded cursor-grab active:cursor-grabbing text-text-muted hover:text-text-primary transition-colors shrink-0 focus-ring"
+        title={`Drag to reorder ${label} column`}
       >
-        <GripVertical className="size-3.5 shrink-0" />
-      </span>
+        <GripVertical className="size-3.5 shrink-0" aria-hidden="true" />
+      </button>
 
       {/* Checkbox & label */}
-      <label
-        htmlFor={`col-toggle-${id}`}
-        className="flex items-center gap-2.5 flex-1 min-w-0 cursor-pointer"
-      >
-        <span className="relative flex items-center justify-center shrink-0">
-          <input
-            type="checkbox"
-            id={`col-toggle-${id}`}
-            checked={visible}
-            onChange={(e) => {
-              e.stopPropagation();
-              onToggle();
-            }}
-            className="sr-only"
-          />
-          <span
-            aria-hidden="true"
-            className={cn(
-              "w-3.5 h-3.5 rounded border flex items-center justify-center transition-all duration-150",
-              visible
-                ? "bg-primary border-primary"
-                : "border-white/20 bg-transparent hover:border-white/40",
-            )}
-          >
-            {visible && (
-              <svg
-                viewBox="0 0 10 8"
-                className="w-2 h-2 fill-none stroke-white stroke-[2]"
-                aria-hidden="true"
-              >
-                <path d="M1 4l2.5 2.5L9 1" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            )}
-          </span>
-        </span>
-
-        <span
+      <div className="flex items-center gap-2.5 flex-1 min-w-0">
+        <Checkbox
+          id={`col-toggle-${id}`}
+          checked={visible}
+          onCheckedChange={() => {
+            onToggle();
+          }}
+        />
+        <label
+          htmlFor={`col-toggle-${id}`}
           className={cn(
-            "flex-1 text-xs font-medium truncate transition-colors",
+            "flex-1 text-xs font-medium truncate transition-colors cursor-pointer",
             visible ? "text-text-primary" : "text-text-muted",
           )}
         >
           {label}
-        </span>
-      </label>
+        </label>
+      </div>
 
       {badge && (
         <span
@@ -142,6 +130,14 @@ function SortableColumnRow({
         </span>
       )}
 
+      <ReorderControls
+        itemLabel={`${label} column`}
+        canMoveUp={canMoveUp}
+        canMoveDown={canMoveDown}
+        onMoveUp={onMoveUp}
+        onMoveDown={onMoveDown}
+      />
+
       {onDelete && (
         <Button
           variant="ghost"
@@ -152,10 +148,10 @@ function SortableColumnRow({
             e.stopPropagation();
             onDelete();
           }}
-          className="h-5 w-5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 text-text-muted hover:text-red-400 hover:bg-red-500/10 transition-all shrink-0 ml-1"
+          className="h-6 w-6 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 text-text-muted hover:text-red-400 hover:bg-red-500/10 transition-all shrink-0"
           title={`Remove ${label} column`}
         >
-          <Trash2 className="size-2.5" />
+          <Trash2 className="size-3" />
         </Button>
       )}
     </div>
@@ -178,6 +174,7 @@ export function ColumnManagerSidebar() {
   } = useUIStore();
 
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const { announce } = useAnnounce();
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -185,19 +182,10 @@ export function ColumnManagerSidebar() {
         distance: 4, // Allow clicking check-boxes without initiating drag
       },
     }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    }),
   );
-
-  const handleDragEnd = (event: DragEndEvent) => {
-    const { active, over } = event;
-    if (!over || active.id === over.id) {
-      return;
-    }
-    const oldIndex = columnOrder.indexOf(active.id as string);
-    const newIndex = columnOrder.indexOf(over.id as string);
-    if (oldIndex !== -1 && newIndex !== -1) {
-      setColumnOrder(arrayMove(columnOrder, oldIndex, newIndex));
-    }
-  };
 
   const getColumnDetails = (colId: string) => {
     switch (colId) {
@@ -244,12 +232,54 @@ export function ColumnManagerSidebar() {
     })
     .filter((item): item is NonNullable<typeof item> => item !== null);
 
+  const reorderColumns = (activeId: string, overId: string) => {
+    const oldIndex = columnOrder.indexOf(activeId);
+    const newIndex = columnOrder.indexOf(overId);
+    if (oldIndex === -1 || newIndex === -1 || oldIndex === newIndex) {
+      return;
+    }
+
+    const nextOrder = arrayMove(columnOrder, oldIndex, newIndex);
+    setColumnOrder(nextOrder);
+
+    const movedDetails = getColumnDetails(activeId);
+    const nextVisibleOrder = nextOrder.filter((colId) => getColumnDetails(colId) !== null);
+    const newVisibleIndex = nextVisibleOrder.indexOf(activeId);
+    if (movedDetails && newVisibleIndex !== -1) {
+      announce(
+        `Moved ${movedDetails.label} column to position ${newVisibleIndex + 1} of ${nextVisibleOrder.length}.`,
+        { politeness: "polite", force: true },
+      );
+    }
+  };
+
+  const handleDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+    if (!over || active.id === over.id) {
+      return;
+    }
+    reorderColumns(active.id as string, over.id as string);
+  };
+
+  const handleStepMove = (visibleIndex: number, delta: -1 | 1) => {
+    const targetIndex = visibleIndex + delta;
+    if (targetIndex < 0 || targetIndex >= orderedList.length) {
+      return;
+    }
+    const activeItem = orderedList[visibleIndex];
+    const targetItem = orderedList[targetIndex];
+    if (!activeItem || !targetItem) {
+      return;
+    }
+    reorderColumns(activeItem.id, targetItem.id);
+  };
+
   return (
     <>
       <motion.div
         initial={false}
         animate={{
-          width: columnManagerCollapsed ? 0 : 256,
+          width: columnManagerCollapsed ? 0 : 280,
           opacity: columnManagerCollapsed ? 0 : 1,
         }}
         transition={{ type: "spring", stiffness: 400, damping: 40 }}
@@ -294,13 +324,17 @@ export function ColumnManagerSidebar() {
                 strategy={verticalListSortingStrategy}
               >
                 <div className="space-y-1">
-                  {orderedList.map((item) => (
+                  {orderedList.map((item, index) => (
                     <SortableColumnRow
                       key={item.id}
                       id={item.id}
                       label={item.label}
                       visible={item.visible}
                       badge={item.badge}
+                      canMoveUp={index > 0}
+                      canMoveDown={index < orderedList.length - 1}
+                      onMoveUp={() => handleStepMove(index, -1)}
+                      onMoveDown={() => handleStepMove(index, 1)}
                       onToggle={() => toggleColumnVisibility(item.id)}
                       onDelete={item.onDelete}
                     />

@@ -1,7 +1,12 @@
+import { ResizeSeparator } from "@/components/common/ResizeSeparator";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
-import type * as React from "react";
+
+const MIN_COLUMN_WIDTH = 50;
+const MAX_COLUMN_WIDTH = 600;
+const COLUMN_RESIZE_STEP = 24;
+const COLUMN_RESIZE_SHIFT_STEP = 64;
 
 interface TableHeaderProps {
   readonly gridTemplateColumns: string;
@@ -10,10 +15,12 @@ interface TableHeaderProps {
   readonly totalLogsCount: number;
   readonly onToggleSelectAll: () => void;
   readonly getColumnLabel: (colId: string) => string;
+  readonly getColumnWidth: (colId: string) => number;
+  readonly getDefaultColumnWidth: (colId: string) => number;
   readonly onSort: (sortBy: string) => void;
   readonly sortBy: string;
   readonly sortOrder: "asc" | "desc";
-  readonly onResizeStart: (e: React.MouseEvent, colId: string) => void;
+  readonly onColumnResize: (colId: string, widthPx: number) => void;
 }
 
 export function TableHeader({
@@ -23,10 +30,12 @@ export function TableHeader({
   totalLogsCount,
   onToggleSelectAll,
   getColumnLabel,
+  getColumnWidth,
+  getDefaultColumnWidth,
   onSort,
   sortBy,
   sortOrder,
-  onResizeStart,
+  onColumnResize,
 }: TableHeaderProps) {
   const isAllSelected = totalLogsCount > 0 && selectedLogIds.length === totalLogsCount;
 
@@ -97,13 +106,18 @@ export function TableHeader({
                 </div>
               )}
 
-              {/* Drag handle for resizing (excluding actions and message) */}
+              {/* Accessible resize separator (excluding actions and message) */}
               {colId !== "actions" && colId !== "message" && (
-                <button
-                  type="button"
-                  aria-label={`Resize ${label} column`}
-                  className="absolute right-0 top-0 h-full w-1.5 cursor-col-resize hover:bg-primary/50 active:bg-primary focus-visible:bg-primary transition-colors z-20 group-hover/header:bg-white/10 border-none bg-transparent p-0 outline-none"
-                  onMouseDown={(e) => onResizeStart(e, colId)}
+                <ResizeSeparator
+                  label={`Resize ${label} column`}
+                  value={getColumnWidth(colId)}
+                  min={MIN_COLUMN_WIDTH}
+                  max={MAX_COLUMN_WIDTH}
+                  defaultValue={getDefaultColumnWidth(colId)}
+                  step={COLUMN_RESIZE_STEP}
+                  shiftStep={COLUMN_RESIZE_SHIFT_STEP}
+                  onChange={(nextWidth) => onColumnResize(colId, nextWidth)}
+                  className="absolute right-0 top-0 h-full w-1.5 hover:bg-primary/50 active:bg-primary z-20 group-hover/header:bg-white/10 bg-transparent"
                 />
               )}
             </th>
