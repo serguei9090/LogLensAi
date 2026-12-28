@@ -1,7 +1,8 @@
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { Check, ChevronDown, Search, X } from "lucide-react";
 import * as React from "react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 
 function parseOptionChildren(children: React.ReactNode): Array<{ value: string; label: string }> {
   const items: Array<{ value: string; label: string }> = [];
@@ -31,6 +32,8 @@ export function SettingSelect({
   showFreeBadge = false,
   showFreeFilter = false,
   showCheckForOption,
+  "aria-label": ariaLabel,
+  "aria-labelledby": ariaLabelledBy,
 }: {
   readonly value: string;
   readonly onChange: (v: string) => void;
@@ -43,19 +46,19 @@ export function SettingSelect({
   readonly showFreeBadge?: boolean;
   readonly showFreeFilter?: boolean;
   readonly showCheckForOption?: (optionValue: string) => boolean;
+  readonly "aria-label"?: string;
+  readonly "aria-labelledby"?: string;
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [onlyFree, setOnlyFree] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState<number>(-1);
-  const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const optionsListRef = useRef<HTMLDivElement>(null);
+  const generatedId = useId();
 
-  const listboxId = useMemo(
-    () => (id ? `${id}-listbox` : `select-listbox-${Math.random().toString(36).slice(2, 9)}`),
-    [id],
-  );
+  const listboxId = id ? `${id}-listbox` : `select-listbox-${generatedId}`;
 
   const options = useMemo(() => parseOptionChildren(children), [children]);
   const selectedOption = options.find((o) => o.value === value);
@@ -86,10 +89,28 @@ export function SettingSelect({
     });
   }, [options, searchable, onlyFree, searchQuery]);
 
+  const activeOptionId =
+    isOpen && highlightedIndex >= 0 && highlightedIndex < filteredOptions.length
+      ? `${listboxId}-option-${highlightedIndex}`
+      : undefined;
+
+  const closeAndReturnFocus = useCallback(() => {
+    setIsOpen(false);
+    triggerRef.current?.focus();
+  }, []);
+
+  const handleSelectOption = useCallback(
+    (optionValue: string) => {
+      onChange(optionValue);
+      closeAndReturnFocus();
+    },
+    [onChange, closeAndReturnFocus],
+  );
+
   useEffect(() => {
     if (isOpen) {
       const idx = filteredOptions.findIndex((o) => o.value === value);
-      setHighlightedIndex(idx >= 0 ? idx : 0);
+      setHighlightedIndex(idx >= 0 ? idx : filteredOptions.length > 0 ? 0 : -1);
     } else {
       setHighlightedIndex(-1);
     }
@@ -117,72 +138,85 @@ export function SettingSelect({
     }
   }, [isOpen, searchable]);
 
-  useEffect(() => {
-    if (!isOpen) {
-      return;
-    }
-    const handlePointerDown = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setIsOpen(false);
-      }
-    };
-    const handleKeyDown = (e: KeyboardEvent) => {
+  const handleNavigationKeyDown = useCallback(
+    (e: React.KeyboardEvent) => {
       if (e.key === "Escape") {
-        setIsOpen(false);
+        e.preventDefault();
+        e.stopPropagation();
+        closeAndReturnFocus();
         return;
       }
       if (e.key === "ArrowDown") {
         e.preventDefault();
-        setHighlightedIndex((prev) => (prev < filteredOptions.length - 1 ? prev + 1 : 0));
+        if (!isOpen) {
+          setIsOpen(true);
+          return;
+        }
+        if (filteredOptions.length > 0) {
+          setHighlightedIndex((prev) => (prev < filteredOptions.length - 1 ? prev + 1 : 0));
+        }
       } else if (e.key === "ArrowUp") {
         e.preventDefault();
-        setHighlightedIndex((prev) => (prev > 0 ? prev - 1 : filteredOptions.length - 1));
-      } else if (e.key === "Enter" && !e.shiftKey) {
+        if (!isOpen) {
+          setIsOpen(true);
+          return;
+        }
+        if (filteredOptions.length > 0) {
+          setHighlightedIndex((prev) => (prev > 0 ? prev - 1 : filteredOptions.length - 1));
+        }
+      } else if (e.key === "Enter" && !e.shiftKey && isOpen) {
         if (highlightedIndex >= 0 && highlightedIndex < filteredOptions.length) {
           e.preventDefault();
-          onChange(filteredOptions[highlightedIndex].value);
-          setIsOpen(false);
+          handleSelectOption(filteredOptions[highlightedIndex].value);
         }
       }
-    };
-    document.addEventListener("mousedown", handlePointerDown);
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", handlePointerDown);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [isOpen, filteredOptions, highlightedIndex, onChange]);
+    },
+    [closeAndReturnFocus, filteredOptions, handleSelectOption, highlightedIndex, isOpen],
+  );
 
   return (
-    <div ref={containerRef} className={cn("relative w-full", className)}>
-      <button
-        id={id}
-        type="button"
-        // biome-ignore lint/a11y/useSemanticElements: Custom searchable combobox cannot use native <select>
-        role="combobox"
-        aria-haspopup="listbox"
-        aria-expanded={isOpen}
-        aria-controls={listboxId}
-        aria-label={displayLabel}
-        onClick={() => setIsOpen((prev) => !prev)}
-        className={cn(
-          "w-full h-10 pl-4 pr-10 rounded-xl text-sm bg-bg-surface border text-text-primary text-left transition-all cursor-pointer flex items-center justify-between select-none relative focus-ring",
-          isOpen ? "border-primary ring-2 ring-primary/20" : "border-border hover:border-border/80",
-        )}
+    <div className={cn("relative w-full", className)}>
+      <Popover
+        open={isOpen}
+        onOpenChange={(nextOpen, eventDetails) => {
+          setIsOpen(nextOpen);
+          if (!nextOpen && eventDetails?.reason === "escape-key") {
+            triggerRef.current?.focus();
+          }
+        }}
       >
-        <span className="truncate">{displayLabel}</span>
-        <div className="absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-text-muted transition-transform duration-200">
-          <ChevronDown className={cn("h-4 w-4", isOpen && "rotate-180 text-primary")} />
-        </div>
-      </button>
+        <PopoverTrigger
+          ref={triggerRef}
+          id={id}
+          type="button"
+          // biome-ignore lint/a11y/useSemanticElements: Custom searchable combobox cannot use native <select>
+          role="combobox"
+          aria-haspopup="listbox"
+          aria-expanded={isOpen}
+          aria-controls={listboxId}
+          aria-activedescendant={activeOptionId}
+          aria-label={ariaLabel}
+          aria-labelledby={ariaLabelledBy}
+          onKeyDown={handleNavigationKeyDown}
+          className={cn(
+            "w-full h-10 pl-4 pr-10 rounded-xl text-sm bg-bg-surface border text-text-primary text-left transition-all cursor-pointer flex items-center justify-between select-none relative focus-ring",
+            isOpen
+              ? "border-primary ring-2 ring-primary/20"
+              : "border-border hover:border-border/80",
+          )}
+        >
+          <span className="truncate">{displayLabel}</span>
+          <div className="absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-text-muted transition-transform duration-200">
+            <ChevronDown className={cn("h-4 w-4", isOpen && "rotate-180 text-primary")} />
+          </div>
+        </PopoverTrigger>
 
-      {isOpen && (
-        <div
-          id={listboxId}
-          // biome-ignore lint/a11y/useSemanticElements: Custom searchable listbox paired with combobox
-          role="listbox"
-          tabIndex={-1}
-          className="absolute top-[calc(100%+4px)] left-0 w-full z-50 rounded-xl border border-border bg-[#141716] shadow-2xl overflow-hidden animate-in fade-in-50 zoom-in-95 duration-150 flex flex-col"
+        <PopoverContent
+          align="start"
+          side="bottom"
+          sideOffset={4}
+          onKeyDown={handleNavigationKeyDown}
+          className="w-(--anchor-width) min-w-[220px] p-0 gap-0 rounded-xl border border-border bg-[#141716] shadow-2xl overflow-hidden flex flex-col"
         >
           {searchable && (
             <div className="p-2 border-b border-border/80 bg-[#141716] space-y-1.5 shrink-0">
@@ -195,6 +229,8 @@ export function SettingSelect({
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder={searchPlaceholder}
                   aria-label={searchPlaceholder}
+                  aria-controls={listboxId}
+                  aria-activedescendant={activeOptionId}
                   className="w-full h-8 pl-8 pr-7 text-xs rounded-lg bg-bg-surface border border-border text-text-primary placeholder:text-text-muted focus-ring transition-all"
                 />
                 {searchQuery && (
@@ -220,9 +256,10 @@ export function SettingSelect({
                   </span>
                   <button
                     type="button"
+                    aria-pressed={onlyFree}
                     onClick={() => setOnlyFree((prev) => !prev)}
                     className={cn(
-                      "px-1.5 py-0.5 rounded text-xs font-mono border transition-all cursor-pointer flex items-center gap-1",
+                      "px-1.5 py-0.5 rounded text-xs font-mono border transition-all cursor-pointer flex items-center gap-1 focus-ring",
                       onlyFree
                         ? "bg-emerald-500/25 text-emerald-300 border-emerald-500/50 font-semibold"
                         : "bg-white/5 text-text-muted border-border hover:text-text-primary",
@@ -236,7 +273,15 @@ export function SettingSelect({
             </div>
           )}
 
-          <div ref={optionsListRef} className="max-h-60 overflow-y-auto p-1.5 space-y-0.5">
+          <div
+            ref={optionsListRef}
+            id={listboxId}
+            // biome-ignore lint/a11y/useSemanticElements: Custom searchable listbox paired with combobox
+            role="listbox"
+            tabIndex={-1}
+            aria-label={ariaLabel ?? "Options"}
+            className="max-h-60 overflow-y-auto p-1.5 space-y-0.5"
+          >
             {filteredOptions.map((opt, idx) => {
               const isSelected = opt.value === value;
               const isHighlighted = idx === highlightedIndex;
@@ -252,14 +297,13 @@ export function SettingSelect({
               return (
                 <button
                   key={opt.value}
+                  id={`${listboxId}-option-${idx}`}
                   type="button"
                   // biome-ignore lint/a11y/useSemanticElements: Custom option inside searchable listbox
                   role="option"
                   aria-selected={isSelected}
-                  onClick={() => {
-                    onChange(opt.value);
-                    setIsOpen(false);
-                  }}
+                  tabIndex={-1}
+                  onClick={() => handleSelectOption(opt.value)}
                   onMouseEnter={() => setHighlightedIndex(idx)}
                   className={cn(
                     "w-full px-3 py-2 text-xs rounded-lg text-left transition-colors flex items-center justify-between cursor-pointer group focus-ring",
@@ -282,27 +326,24 @@ export function SettingSelect({
                 </button>
               );
             })}
-
-            {filteredOptions.length === 0 && (
-              <div className="p-3 text-center text-xs text-text-muted space-y-2">
-                <p>No models matching "{searchQuery}"</p>
-                {searchQuery.trim() && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onChange(searchQuery.trim());
-                      setIsOpen(false);
-                    }}
-                    className="w-full py-1.5 px-3 rounded-lg text-xs font-mono bg-primary/10 text-primary hover:bg-primary/20 border border-primary/20 transition-colors cursor-pointer"
-                  >
-                    Use "{searchQuery.trim()}" as custom model
-                  </button>
-                )}
-              </div>
-            )}
           </div>
-        </div>
-      )}
+
+          {filteredOptions.length === 0 && (
+            <div className="p-3 text-center text-xs text-text-muted space-y-2 border-t border-border/40">
+              <p>No models matching "{searchQuery}"</p>
+              {searchQuery.trim() && (
+                <button
+                  type="button"
+                  onClick={() => handleSelectOption(searchQuery.trim())}
+                  className="w-full py-1.5 px-3 rounded-lg text-xs font-mono bg-primary/10 text-primary hover:bg-primary/20 border border-primary/20 transition-colors cursor-pointer focus-ring"
+                >
+                  Use "{searchQuery.trim()}" as custom model
+                </button>
+              )}
+            </div>
+          )}
+        </PopoverContent>
+      </Popover>
     </div>
   );
 }

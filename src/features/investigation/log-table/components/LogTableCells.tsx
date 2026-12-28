@@ -18,6 +18,9 @@ export function ClusterCell({ log, anomalousClusters, onAnalyzeCluster }: Cluste
   return (
     <td
       key="cluster_id"
+      // biome-ignore lint/a11y/noRedundantRoles: Explicit ARIA role required because CSS flex/grid layout overrides strip native cell semantics in WebKit/Safari
+      // biome-ignore lint/a11y/useSemanticElements: Explicit ARIA role required because CSS flex/grid layout overrides strip native cell semantics in WebKit/Safari
+      role="cell"
       className="px-3 py-2 text-center align-top flex flex-col items-center justify-start"
     >
       {log.cluster_id ? (
@@ -64,6 +67,9 @@ export function ActionsCell({ log, logSessionMap, onToggleView }: ActionsCellPro
   return (
     <td
       key="actions"
+      // biome-ignore lint/a11y/noRedundantRoles: Explicit ARIA role required because CSS flex/grid layout overrides strip native cell semantics in WebKit/Safari
+      // biome-ignore lint/a11y/useSemanticElements: Explicit ARIA role required because CSS flex/grid layout overrides strip native cell semantics in WebKit/Safari
+      role="cell"
       className="px-3 py-2 text-center relative align-top flex items-start justify-center"
     >
       <div className="flex items-center justify-center gap-1">
@@ -158,6 +164,9 @@ export function CustomFacetCell({ log, custom }: CustomFacetCellProps) {
   return (
     <td
       key={custom.id}
+      // biome-ignore lint/a11y/noRedundantRoles: Explicit ARIA role required because CSS grid row display strips native cell semantics in WebKit/Safari
+      // biome-ignore lint/a11y/useSemanticElements: Explicit ARIA role required because CSS grid row display strips native cell semantics in WebKit/Safari
+      role="cell"
       className="px-3 py-2 align-top whitespace-nowrap overflow-hidden text-ellipsis text-xs"
     >
       {cellValue === null ? (
@@ -195,6 +204,9 @@ export function LogTableCell({
       return (
         <td
           key="id"
+          // biome-ignore lint/a11y/noRedundantRoles: Explicit ARIA role required because CSS grid row display strips native cell semantics in WebKit/Safari
+          // biome-ignore lint/a11y/useSemanticElements: Explicit ARIA role required because CSS grid row display strips native cell semantics in WebKit/Safari
+          role="cell"
           className="px-3 py-2 text-center text-text-muted select-none group-hover:text-text-secondary align-top font-bold"
         >
           {log.line_id + 1}
@@ -204,6 +216,9 @@ export function LogTableCell({
       return (
         <td
           key="timestamp"
+          // biome-ignore lint/a11y/noRedundantRoles: Explicit ARIA role required because CSS grid row display strips native cell semantics in WebKit/Safari
+          // biome-ignore lint/a11y/useSemanticElements: Explicit ARIA role required because CSS grid row display strips native cell semantics in WebKit/Safari
+          role="cell"
           className="px-3 py-2 text-text-secondary/70 align-top opacity-80 break-all whitespace-pre-wrap leading-tight"
         >
           {log.timestamp}
@@ -213,6 +228,9 @@ export function LogTableCell({
       return (
         <td
           key="ingest_timestamp"
+          // biome-ignore lint/a11y/noRedundantRoles: Explicit ARIA role required because CSS grid row display strips native cell semantics in WebKit/Safari
+          // biome-ignore lint/a11y/useSemanticElements: Explicit ARIA role required because CSS grid row display strips native cell semantics in WebKit/Safari
+          role="cell"
           className="px-3 py-2 text-text-secondary/70 align-top opacity-80 break-all whitespace-pre-wrap leading-tight"
         >
           {log.ingest_timestamp || log.timestamp}
@@ -220,7 +238,13 @@ export function LogTableCell({
       );
     case "level":
       return (
-        <td key="level" className="px-3 py-2 align-top flex items-start">
+        <td
+          key="level"
+          // biome-ignore lint/a11y/noRedundantRoles: Explicit ARIA role required because CSS flex display strips native cell semantics in WebKit/Safari
+          // biome-ignore lint/a11y/useSemanticElements: Explicit ARIA role required because CSS flex display strips native cell semantics in WebKit/Safari
+          role="cell"
+          className="px-3 py-2 align-top flex items-start"
+        >
           <LogLevelBadge level={log.level} className="scale-75 origin-left" />
         </td>
       );
@@ -228,6 +252,9 @@ export function LogTableCell({
       return (
         <td
           key="message"
+          // biome-ignore lint/a11y/noRedundantRoles: Explicit ARIA role required because CSS grid row display strips native cell semantics in WebKit/Safari
+          // biome-ignore lint/a11y/useSemanticElements: Explicit ARIA role required because CSS grid row display strips native cell semantics in WebKit/Safari
+          role="cell"
           className="px-3 py-2 text-text-primary/90 align-top whitespace-pre-wrap font-mono text-xs break-words leading-normal min-w-0"
         >
           <div className="max-w-full overflow-hidden">{content}</div>

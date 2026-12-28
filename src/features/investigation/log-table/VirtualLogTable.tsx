@@ -470,7 +470,15 @@ export function VirtualLogTable({
               position: "relative",
             }}
           >
-            <table className="w-full text-left text-sm border-separate border-spacing-0 block">
+            <table
+              // biome-ignore lint/a11y/noRedundantRoles: Explicit ARIA role required because CSS block/grid/flex overrides strip native table semantics in WebKit/Safari
+              // biome-ignore lint/a11y/useSemanticElements: Explicit ARIA role required because CSS block/grid/flex overrides strip native table semantics in WebKit/Safari
+              role="table"
+              aria-label="Log entries"
+              aria-rowcount={1 + Math.max(total ?? 0, logs.length)}
+              aria-colcount={activeVisibleColumns.length + 1}
+              className="w-full text-left text-sm border-separate border-spacing-0 block"
+            >
               <TableHeader
                 gridTemplateColumns={gridTemplateColumns}
                 activeVisibleColumns={activeVisibleColumns}
@@ -489,13 +497,22 @@ export function VirtualLogTable({
                 sortOrder={sortOrder}
                 onResizeStart={handleResizeStart}
               />
-              <tbody className="font-mono text-xs relative z-0 block">
+              <tbody
+                // biome-ignore lint/a11y/noRedundantRoles: Explicit ARIA role required because CSS block display strips native rowgroup semantics in WebKit/Safari
+                // biome-ignore lint/a11y/useSemanticElements: Explicit ARIA role required because CSS block display strips native rowgroup semantics in WebKit/Safari
+                role="rowgroup"
+                className="font-mono text-xs relative z-0 block"
+              >
                 {rowVirtualizer.getVirtualItems().map((virtualRow) => {
                   const isLoaderRow = virtualRow.index === logs.length;
                   if (isLoaderRow) {
                     return (
                       <tr
                         key="loader-row"
+                        // biome-ignore lint/a11y/noRedundantRoles: Explicit ARIA role required because CSS flex display strips native row semantics in WebKit/Safari
+                        // biome-ignore lint/a11y/useSemanticElements: Explicit ARIA role required because CSS flex display strips native row semantics in WebKit/Safari
+                        role="row"
+                        aria-rowindex={virtualRow.index + 2}
                         ref={rowVirtualizer.measureElement}
                         data-index={virtualRow.index}
                         style={{
@@ -508,7 +525,13 @@ export function VirtualLogTable({
                         }}
                         className="flex items-center justify-center border-b border-border/20 text-text-muted text-xs font-mono select-none"
                       >
-                        <td className="py-4 flex items-center justify-center gap-2">
+                        <td
+                          // biome-ignore lint/a11y/noRedundantRoles: Explicit ARIA role required because CSS flex display strips native cell semantics in WebKit/Safari
+                          // biome-ignore lint/a11y/useSemanticElements: Explicit ARIA role required because CSS flex display strips native cell semantics in WebKit/Safari
+                          role="cell"
+                          aria-colspan={activeVisibleColumns.length + 1}
+                          className="py-4 flex items-center justify-center gap-2"
+                        >
                           <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
                           <span>Loading more records...</span>
                         </td>

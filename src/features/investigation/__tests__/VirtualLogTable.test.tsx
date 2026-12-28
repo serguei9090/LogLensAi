@@ -185,4 +185,42 @@ describe("VirtualLogTable", () => {
     expect(mockInvestigationStore.setFilters).toHaveBeenCalledWith([]);
     expect(mockInvestigationStore.setSearchQuery).toHaveBeenCalledWith("");
   });
+
+  it("exposes explicit ARIA table roles, row/col counts, 1-based row indices, and aria-sort on sortable headers", () => {
+    render(<VirtualLogTable {...defaultProps} total={42} sortBy="timestamp" sortOrder="desc" />);
+
+    const table = screen.getByRole("table", { name: /Log entries/i });
+    expect(table.getAttribute("aria-rowcount")).toBe("43");
+    const colHeaders = screen.getAllByRole("columnheader");
+    expect(table.getAttribute("aria-colcount")).toBe(String(colHeaders.length));
+
+    const rowgroups = screen.getAllByRole("rowgroup");
+    expect(rowgroups.length).toBe(2);
+
+    const rows = screen.getAllByRole("row");
+    expect(rows[0].getAttribute("aria-rowindex")).toBe("1");
+    expect(rows[1].getAttribute("aria-rowindex")).toBe("2");
+    expect(rows[2].getAttribute("aria-rowindex")).toBe("3");
+
+    const cells = screen.getAllByRole("cell");
+    expect(cells.length).toBeGreaterThan(0);
+
+    const timestampHeader = screen.getByText("Timestamp").closest("th");
+    const idHeader = screen.getByText("ID").closest("th");
+    const messageHeader = screen.getByText("Message").closest("th");
+    expect(timestampHeader?.getAttribute("aria-sort")).toBe("descending");
+    expect(idHeader?.getAttribute("aria-sort")).toBe("none");
+    expect(messageHeader?.getAttribute("aria-sort")).toBeNull();
+  });
+
+  it("associates a programmatic label and focuses the note editor when AnnotationDrawer opens", () => {
+    render(<VirtualLogTable {...defaultProps} />);
+
+    const noteBtns = screen.getAllByLabelText("Add Note");
+    fireEvent.click(noteBtns[0]);
+
+    const editor = screen.getByLabelText(/Investigation note for line 2/i);
+    expect(editor.tagName).toBe("TEXTAREA");
+    expect(document.activeElement).toBe(editor);
+  });
 });

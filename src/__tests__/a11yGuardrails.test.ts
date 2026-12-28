@@ -54,6 +54,7 @@ const ALLOWED_FORM_CONTROL_WRAPPER_FILES = new Set([
   "src/components/ui/input.tsx",
   "src/components/ui/textarea.tsx",
   "src/components/ui/switch.tsx",
+  "src/components/ui/select.tsx",
   "src/features/settings/components/SettingInput.tsx",
 ]);
 
@@ -113,6 +114,135 @@ function findMatchingClosingTag(source: string, tagName: string, bodyStartIdx: n
     }
   }
   return -1;
+}
+
+function normalizeAttrValue(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+    return trimmed.slice(1, -1).trim();
+  }
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'")) ||
+    (trimmed.startsWith("`") && trimmed.endsWith("`"))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+function extractJsxAttrValue(tagSource: string, attrName: string): string | null {
+  const regex = new RegExp(`\\b${attrName}\\s*=\\s*`, "g");
+  const match = regex.exec(tagSource);
+  if (!match) {
+    return null;
+  }
+  const start = match.index + match[0].length;
+  const firstChar = tagSource[start];
+  if (firstChar === '"' || firstChar === "'") {
+    const end = tagSource.indexOf(firstChar, start + 1);
+    return end === -1 ? null : tagSource.slice(start, end + 1);
+  }
+  if (firstChar === "{") {
+    let depth = 0;
+    let inString: string | null = null;
+    for (let i = start; i < tagSource.length; i++) {
+      const ch = tagSource[i];
+      if (inString) {
+        if (ch === "\\" && i + 1 < tagSource.length) {
+          i++;
+          continue;
+        }
+        if (ch === inString) {
+          inString = null;
+        }
+      } else if (ch === '"' || ch === "'" || ch === "`") {
+        inString = ch;
+      } else if (ch === "{") {
+        depth++;
+      } else if (ch === "}") {
+        depth--;
+        if (depth === 0) {
+          return tagSource.slice(start, i + 1);
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function collectHtmlForValues(source: string): Set<string> {
+  const values = new Set<string>();
+  const labelTagRegex = /<(?:label|Label|SectionLabel)\b/g;
+  for (const match of source.matchAll(labelTagRegex)) {
+    const startIdx = match.index ?? 0;
+    const endIdx = findOpeningTagEnd(source, startIdx, match[0].length);
+    const openingTag = source.slice(startIdx, endIdx + 1);
+    const rawHtmlFor = extractJsxAttrValue(openingTag, "htmlFor");
+    if (rawHtmlFor) {
+      values.add(normalizeAttrValue(rawHtmlFor));
+    }
+  }
+  return values;
+}
+
+function isInsideFormField(source: string, tagStartIdx: number): boolean {
+  const formFieldRegex = /<FormField\b/g;
+  for (const match of source.matchAll(formFieldRegex)) {
+    const startIdx = match.index ?? 0;
+    if (startIdx >= tagStartIdx) {
+      break;
+    }
+    const endIdx = findOpeningTagEnd(source, startIdx, match[0].length);
+    if (source[endIdx - 1] === "/") {
+      continue;
+    }
+    const closeIdx = findMatchingClosingTag(source, "FormField", endIdx + 1);
+    if (closeIdx !== -1 && tagStartIdx > endIdx && tagStartIdx < closeIdx) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function findUnlabeledFormControls(rawSource: string, relPath: string): string[] {
+  const violations: string[] = [];
+  const controlTagRegex = /<(Input|Textarea|Switch|SelectTrigger|select|input|textarea)\b/g;
+  const source = stripComments(rawSource);
+  const htmlForValues = collectHtmlForValues(source);
+
+  for (const match of source.matchAll(controlTagRegex)) {
+    const tagName = match[1];
+    const startIdx = match.index ?? 0;
+    const lineNumber = source.slice(0, startIdx).split("\n").length;
+    const endIdx = findOpeningTagEnd(source, startIdx, match[0].length);
+    const openingTag = source.slice(startIdx, endIdx + 1);
+
+    // Hidden inputs are not user-facing controls
+    if (tagName === "input" && /\btype\s*=\s*["']hidden["']/.test(openingTag)) {
+      continue;
+    }
+
+    const hasExplicitAriaName =
+      /\baria-label\s*=/.test(openingTag) ||
+      /\baria-labelledby\s*=/.test(openingTag) ||
+      /"aria-label"\s*:/.test(openingTag) ||
+      /"aria-labelledby"\s*:/.test(openingTag);
+
+    if (hasExplicitAriaName) {
+      continue;
+    }
+
+    const insideFormField = isInsideFormField(source, startIdx);
+    const rawId = extractJsxAttrValue(openingTag, "id");
+    const hasMatchingLabelForId = rawId !== null && htmlForValues.has(normalizeAttrValue(rawId));
+
+    if (!insideFormField && !hasMatchingLabelForId) {
+      violations.push(`${relPath}:${lineNumber}: <${tagName}> missing accessible name`);
+    }
+  }
+
+  return violations;
 }
 
 function hasVisibleTextContent(jsxBody: string): boolean {
@@ -322,45 +452,39 @@ describe("Accessibility static guardrails", () => {
     ).toEqual([]);
   });
 
-  it("forbids unlabeled <Input>, <Textarea>, <Switch>, <select>, raw <input>, and raw <textarea> controls (WCAG 4.1.2 / 1.3.1 / 3.3.2)", () => {
+  it("forbids unlabeled <Input>, <Textarea>, <Switch>, <SelectTrigger>, <select>, raw <input>, and raw <textarea> controls (WCAG 4.1.2 / 1.3.1 / 3.3.2)", () => {
     const violations: string[] = [];
-    const controlTagRegex = /<(Input|Textarea|Switch|select|input|textarea)\b/g;
 
     for (const file of files) {
       const relPath = relative(process.cwd(), file);
       if (ALLOWED_FORM_CONTROL_WRAPPER_FILES.has(relPath)) {
         continue;
       }
-      const source = stripComments(readFileSync(file, "utf8"));
-      for (const match of source.matchAll(controlTagRegex)) {
-        const tagName = match[1];
-        const startIdx = match.index ?? 0;
-        const lineNumber = source.slice(0, startIdx).split("\n").length;
-        const endIdx = findOpeningTagEnd(source, startIdx, match[0].length);
-        const openingTag = source.slice(startIdx, endIdx + 1);
-
-        // Hidden inputs are not user-facing controls
-        if (tagName === "input" && /\btype\s*=\s*["']hidden["']/.test(openingTag)) {
-          continue;
-        }
-
-        const hasAccessibleName =
-          /\baria-label\s*=/.test(openingTag) ||
-          /\baria-labelledby\s*=/.test(openingTag) ||
-          /\bid\s*=/.test(openingTag) ||
-          /"aria-label"\s*:/.test(openingTag) ||
-          /"aria-labelledby"\s*:/.test(openingTag);
-
-        if (!hasAccessibleName) {
-          violations.push(`${relPath}:${lineNumber}: <${tagName}> missing accessible name`);
-        }
-      }
+      violations.push(...findUnlabeledFormControls(readFileSync(file, "utf8"), relPath));
     }
 
     expect(
       violations,
-      `Found unlabeled form control(s) — use <FormField> or provide id + <Label htmlFor>, aria-label, or aria-labelledby:\n${violations.join("\n")}`,
+      `Found unlabeled form control(s) — use <FormField>, provide id + matching <Label htmlFor>, aria-label, or aria-labelledby:\n${violations.join("\n")}`,
     ).toEqual([]);
+  });
+
+  it("rejects bare id-only <textarea>/<input> controls and unlabeled <SelectTrigger> in the static checker", () => {
+    const bareIdTextarea =
+      'export function Bad() { return <textarea id="note-editor-1" placeholder="Notes" />; }';
+    const bareIdInput = 'export function Bad() { return <input id="orphan-field" type="text" />; }';
+    const unlabeledSelectTrigger =
+      "export function Bad() { return <Select><SelectTrigger><SelectValue /></SelectTrigger></Select>; }";
+    const validLabelPair =
+      'export function Good() { return <><Label htmlFor="my-note">Note</Label><textarea id="my-note" /></>; }';
+    const validFormField =
+      'export function Good() { return <FormField label="Workspace" hideLabel>{({ id }) => <Select><SelectTrigger id={id}><SelectValue /></SelectTrigger></Select>}</FormField>; }';
+
+    expect(findUnlabeledFormControls(bareIdTextarea, "Bad.tsx")).toHaveLength(1);
+    expect(findUnlabeledFormControls(bareIdInput, "Bad.tsx")).toHaveLength(1);
+    expect(findUnlabeledFormControls(unlabeledSelectTrigger, "Bad.tsx")).toHaveLength(1);
+    expect(findUnlabeledFormControls(validLabelPair, "Good.tsx")).toEqual([]);
+    expect(findUnlabeledFormControls(validFormField, "Good.tsx")).toEqual([]);
   });
 
   it("forbids icon-only buttons and triggers without aria-label, aria-labelledby, or sr-only text (WCAG 4.1.2)", () => {

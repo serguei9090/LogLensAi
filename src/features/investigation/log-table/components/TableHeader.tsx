@@ -44,9 +44,24 @@ export function TableHeader({
   };
 
   return (
-    <thead className="sticky top-0 bg-bg-surface border-b border-border z-10 text-text-muted text-xs font-bold uppercase tracking-widest h-10 select-none block">
-      <tr className="grid w-full items-center" style={{ gridTemplateColumns }}>
+    <thead
+      // biome-ignore lint/a11y/noRedundantRoles: Explicit ARIA role required because CSS block display strips native rowgroup semantics in WebKit/Safari
+      // biome-ignore lint/a11y/useSemanticElements: Explicit ARIA role required because CSS block display strips native rowgroup semantics in WebKit/Safari
+      role="rowgroup"
+      className="sticky top-0 bg-bg-surface border-b border-border z-10 text-text-muted text-xs font-bold uppercase tracking-widest h-10 select-none block"
+    >
+      <tr
+        // biome-ignore lint/a11y/noRedundantRoles: Explicit ARIA role required because CSS grid display strips native row semantics in WebKit/Safari
+        // biome-ignore lint/a11y/useSemanticElements: Explicit ARIA role required because CSS grid display strips native row semantics in WebKit/Safari
+        role="row"
+        aria-rowindex={1}
+        className="grid w-full items-center"
+        style={{ gridTemplateColumns }}
+      >
         <th
+          scope="col"
+          // biome-ignore lint/a11y/useSemanticElements: Explicit ARIA role required because CSS layout overrides strip native columnheader semantics in WebKit/Safari
+          role="columnheader"
           className="p-0 transition-colors group/select-all"
           title={isAllSelected ? "Deselect All" : "Select All"}
         >
@@ -76,10 +91,22 @@ export function TableHeader({
             "cluster_id",
           ].includes(colId);
           const label = getColumnLabel(colId);
+          let ariaSort: "ascending" | "descending" | "none" | undefined;
+          if (isSortable) {
+            if (sortBy === colId) {
+              ariaSort = sortOrder === "asc" ? "ascending" : "descending";
+            } else {
+              ariaSort = "none";
+            }
+          }
 
           return (
             <th
               key={colId}
+              scope="col"
+              // biome-ignore lint/a11y/useSemanticElements: Explicit ARIA role required because CSS flex display strips native columnheader semantics in WebKit/Safari
+              role="columnheader"
+              aria-sort={ariaSort}
               className="p-0 text-left flex items-center relative group/header min-w-0"
             >
               {isSortable ? (
