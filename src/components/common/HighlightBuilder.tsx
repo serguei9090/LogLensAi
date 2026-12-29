@@ -87,7 +87,9 @@ export function HighlightBuilder({ highlights, onChange }: HighlightBuilderProps
 
           {/* Color palette */}
           <div className="px-3 pt-3 pb-2">
-            <p className="text-xs uppercase tracking-wider text-zinc-600 mb-2 font-medium">Color</p>
+            <p className="text-xs uppercase tracking-wider text-text-muted mb-2 font-medium">
+              Color
+            </p>
             <div className="flex gap-2 flex-wrap">
               {/* Custom Color Picker Trigger */}
               <Popover>
@@ -96,7 +98,7 @@ export function HighlightBuilder({ highlights, onChange }: HighlightBuilderProps
                   title="Custom Color"
                   className="w-5 h-5 rounded-full border border-dashed border-zinc-500 hover:border-zinc-300 flex items-center justify-center transition-colors"
                 >
-                  <Plus className="h-2.5 w-2.5 text-zinc-500" />
+                  <Plus className="h-2.5 w-2.5 text-text-muted" />
                 </PopoverTrigger>
                 <PopoverContent className="w-52 p-3 bg-zinc-900 border-zinc-700 rounded-xl shadow-2xl ring-1 ring-white/10 animate-in fade-in zoom-in-95 duration-100">
                   <div className="space-y-3">
@@ -181,7 +183,7 @@ export function HighlightBuilder({ highlights, onChange }: HighlightBuilderProps
           <div className="px-3 pb-3">
             <FormField
               label="Term"
-              labelClassName="text-xs uppercase tracking-wider text-zinc-600 font-medium"
+              labelClassName="text-xs uppercase tracking-wider text-text-muted font-medium"
             >
               {({ id }) => (
                 <div className="flex gap-2 items-center">
@@ -192,7 +194,7 @@ export function HighlightBuilder({ highlights, onChange }: HighlightBuilderProps
                   <Input
                     id={id}
                     placeholder="Term to highlight..."
-                    className="h-8 text-xs flex-1 bg-zinc-800 border-zinc-700 text-zinc-100 placeholder:text-zinc-600 focus-visible:ring-amber-500/30"
+                    className="h-8 text-xs flex-1 bg-zinc-800 border-zinc-700 text-zinc-100 focus-visible:ring-amber-500/30"
                     value={term}
                     onChange={(e) => setTerm(e.target.value)}
                     onKeyDown={(e) => e.key === "Enter" && handleAdd()}
@@ -214,11 +216,13 @@ export function HighlightBuilder({ highlights, onChange }: HighlightBuilderProps
           {highlights.length > 0 && (
             <div className="border-t border-zinc-800 px-3 py-2 space-y-1.5">
               <div className="flex items-center justify-between mb-1">
-                <p className="text-xs uppercase tracking-wider text-zinc-600 font-medium">Active</p>
+                <p className="text-xs uppercase tracking-wider text-text-muted font-medium">
+                  Active
+                </p>
                 <button
                   type="button"
                   onClick={() => onChange([])}
-                  className="text-xs text-zinc-600 hover:text-red-400 transition-colors"
+                  className="text-xs text-text-muted hover:text-red-400 transition-colors"
                 >
                   Clear all
                 </button>
@@ -240,7 +244,7 @@ export function HighlightBuilder({ highlights, onChange }: HighlightBuilderProps
                     size="icon-xs"
                     variant="ghost"
                     onClick={() => handleRemove(h.id)}
-                    className="h-5 w-5 text-zinc-600 hover:text-red-400 hover:bg-transparent transition-colors"
+                    className="h-5 w-5 text-text-muted hover:text-red-400 hover:bg-transparent transition-colors"
                   />
                 </div>
               ))}

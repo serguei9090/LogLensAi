@@ -400,7 +400,7 @@ export function AIInvestigationSidebar({
                         <span className="text-xs font-bold text-text-primary group-hover:text-primary transition-colors mb-1 truncate w-full">
                           {s.name}
                         </span>
-                        <div className="flex items-center gap-2 text-xs text-zinc-500">
+                        <div className="flex items-center gap-2 text-xs text-text-muted">
                           <Clock className="w-3 h-3" />
                           <span>{new Date(s.last_modified).toLocaleDateString()}</span>
                           <span>•</span>

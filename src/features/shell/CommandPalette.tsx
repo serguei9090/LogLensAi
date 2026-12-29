@@ -155,7 +155,7 @@ export function CommandPalette({ open, onOpenChange, onNavSelect }: CommandPalet
 
         <ScrollArea className="max-h-[60vh]">
           {filteredGroups.length === 0 ? (
-            <div className="p-8 text-center text-zinc-500 text-sm italic">
+            <div className="p-8 text-center text-text-muted text-sm italic">
               No matching commands found.
             </div>
           ) : (

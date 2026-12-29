@@ -85,7 +85,7 @@ export function FilterBuilder({ filters, onChange }: FilterBuilderProps) {
           {/* Field & Operator pills */}
           <div className="px-3 pt-3 pb-2 flex gap-2">
             <div className="flex-1">
-              <p className="text-xs uppercase tracking-wider text-zinc-600 mb-1 font-medium">
+              <p className="text-xs uppercase tracking-wider text-text-muted mb-1 font-medium">
                 Field
               </p>
               <div className="flex flex-wrap gap-1">
@@ -109,7 +109,7 @@ export function FilterBuilder({ filters, onChange }: FilterBuilderProps) {
           </div>
 
           <div className="px-3 pb-2">
-            <p className="text-xs uppercase tracking-wider text-zinc-600 mb-1 font-medium">
+            <p className="text-xs uppercase tracking-wider text-text-muted mb-1 font-medium">
               Operator
             </p>
             <div className="flex flex-wrap gap-1">
@@ -139,7 +139,7 @@ export function FilterBuilder({ filters, onChange }: FilterBuilderProps) {
                   <Input
                     id={id}
                     placeholder="Value..."
-                    className="h-8 text-xs w-full bg-zinc-800 border-zinc-700 text-zinc-100 placeholder:text-zinc-600 focus-visible:ring-emerald-500/30"
+                    className="h-8 text-xs w-full bg-zinc-800 border-zinc-700 text-zinc-100 focus-visible:ring-emerald-500/30"
                     value={value}
                     onChange={(e) => setValue(e.target.value)}
                     onKeyDown={(e) => e.key === "Enter" && handleAdd()}
@@ -161,11 +161,13 @@ export function FilterBuilder({ filters, onChange }: FilterBuilderProps) {
           {filters.length > 0 && (
             <div className="border-t border-zinc-800 px-3 py-2 space-y-1.5">
               <div className="flex items-center justify-between mb-1">
-                <p className="text-xs uppercase tracking-wider text-zinc-600 font-medium">Active</p>
+                <p className="text-xs uppercase tracking-wider text-text-muted font-medium">
+                  Active
+                </p>
                 <button
                   type="button"
                   onClick={() => onChange([])}
-                  className="text-xs text-zinc-600 hover:text-red-400 transition-colors"
+                  className="text-xs text-text-muted hover:text-red-400 transition-colors"
                 >
                   Clear all
                 </button>
@@ -185,7 +187,7 @@ export function FilterBuilder({ filters, onChange }: FilterBuilderProps) {
                         [newF[i - 1], newF[i]] = [newF[i], newF[i - 1]];
                         onChange(newF);
                       }}
-                      className="text-xs text-zinc-500 hover:text-emerald-400 disabled:opacity-0 leading-none focus-ring rounded"
+                      className="text-xs text-text-muted hover:text-emerald-400 disabled:opacity-0 leading-none focus-ring rounded"
                     >
                       ▲
                     </button>
@@ -198,7 +200,7 @@ export function FilterBuilder({ filters, onChange }: FilterBuilderProps) {
                         [newF[i + 1], newF[i]] = [newF[i], newF[i + 1]];
                         onChange(newF);
                       }}
-                      className="text-xs text-zinc-500 hover:text-emerald-400 disabled:opacity-0 leading-none focus-ring rounded"
+                      className="text-xs text-text-muted hover:text-emerald-400 disabled:opacity-0 leading-none focus-ring rounded"
                     >
                       ▼
                     </button>
@@ -206,13 +208,13 @@ export function FilterBuilder({ filters, onChange }: FilterBuilderProps) {
                   <span className="text-xs text-emerald-500/80 font-mono font-bold shrink-0">
                     {f.field}
                   </span>
-                  <span className="text-xs text-zinc-600 italic shrink-0">{f.operator}</span>
+                  <span className="text-xs text-text-muted italic shrink-0">{f.operator}</span>
                   <span className="text-xs text-zinc-200 font-mono flex-1 truncate">{f.value}</span>
                   <button
                     type="button"
                     aria-label={`Remove filter ${f.field} ${f.value}`}
                     onClick={() => handleRemove(f.id)}
-                    className="text-zinc-600 hover:text-red-400 transition-colors shrink-0 focus-ring rounded"
+                    className="text-text-muted hover:text-red-400 transition-colors shrink-0 focus-ring rounded"
                   >
                     <X className="h-3 w-3" />
                   </button>

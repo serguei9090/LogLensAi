@@ -38,7 +38,7 @@ export function TimeAlignmentView({
                 <div className="min-w-0 pr-3">
                   <p className="text-sm font-medium text-white/90 truncate">{source.name}</p>
                   <div className="flex items-center gap-1.5 mt-0.5">
-                    <Clock className="size-3 text-white/30" />
+                    <Clock className="size-3 text-text-muted" />
                     <p className="text-xs font-mono text-white/50">
                       {(() => {
                         if (offset === 0) {

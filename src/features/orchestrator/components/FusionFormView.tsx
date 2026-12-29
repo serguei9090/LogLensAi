@@ -42,7 +42,7 @@ export function FusionFormView({
         <div className="space-y-1.5">
           <label
             htmlFor="fusion-name-input"
-            className="text-xs font-medium text-white/40 px-0.5 uppercase tracking-wider"
+            className="text-xs font-medium text-text-muted px-0.5 uppercase tracking-wider"
           >
             Name
           </label>
@@ -52,18 +52,18 @@ export function FusionFormView({
             value={fusionName}
             onChange={(e) => setFusionName(e.target.value)}
             placeholder="e.g. Cluster Primary 01"
-            className="w-full h-10 bg-white/5 border border-white/10 rounded-lg px-3 text-sm text-white focus-ring transition-all placeholder:text-white/20"
+            className="w-full h-10 bg-white/5 border border-white/10 rounded-lg px-3 text-sm text-white focus-ring transition-all placeholder:text-text-muted"
           />
         </div>
 
         <div className="space-y-3">
-          <p className="text-xs font-medium text-white/40 px-0.5 uppercase tracking-wider">
+          <p className="text-xs font-medium text-text-muted px-0.5 uppercase tracking-wider">
             Sources
           </p>
           {isLoadingConfig ? (
             <div className="py-10 flex flex-col items-center gap-3">
               <div className="size-5 rounded-full border-2 border-white/5 border-t-white/50 animate-spin" />
-              <p className="text-xs text-white/40">Loading</p>
+              <p className="text-xs text-text-muted">Loading</p>
             </div>
           ) : (
             <div className="space-y-2 max-h-[340px] overflow-y-auto pr-1 custom-scrollbar">
@@ -107,7 +107,7 @@ export function FusionFormView({
                       {config.enabled && templates.length > 0 && (
                         <select
                           aria-label={`Template for ${label}`}
-                          className="mt-1 w-full bg-transparent text-xs text-white/40 focus-ring rounded cursor-pointer hover:text-white/60 transition-colors"
+                          className="mt-1 w-full bg-transparent text-xs text-text-muted focus-ring rounded cursor-pointer hover:text-text-secondary transition-colors"
                           onChange={(e) => onApplyTemplate(config.source_id, e.target.value)}
                           defaultValue=""
                         >
@@ -131,7 +131,7 @@ export function FusionFormView({
                           "p-1.5 rounded transition-all border",
                           config.parser_config
                             ? "bg-white/10 border-white/20 text-white"
-                            : "bg-transparent border-transparent text-white/30 hover:bg-white/5 hover:text-white",
+                            : "bg-transparent border-transparent text-text-muted hover:bg-white/5 hover:text-white",
                         )}
                       >
                         <Settings2 className="size-3.5" />

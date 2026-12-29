@@ -129,6 +129,60 @@ function hasVisibleTextContent(jsxBody: string): boolean {
   return cleaned.trim().length > 0;
 }
 
+function hasDisabledExceptionOnLine(line: string): boolean {
+  return /\bcursor-not-allowed\b/.test(line) || /\baria-disabled\b/.test(line);
+}
+
+function findLowContrastZincTextViolations(lines: string[], relPath: string): string[] {
+  const violations: string[] = [];
+  const lowContrastZincRegex =
+    /(?:^|[\s"'`])((?:[a-z0-9-[\]]+:)*)(?:placeholder:)?text-zinc-(?:500|600|700|800|900|950)(?:\/\d+)?(?![\w-])/g;
+
+  lines.forEach((line, index) => {
+    if (hasDisabledExceptionOnLine(line)) {
+      return;
+    }
+    for (const match of line.matchAll(lowContrastZincRegex)) {
+      const variants = match[1] ?? "";
+      if (/(?:^|:)disabled:$/.test(variants) || variants.includes("disabled:")) {
+        continue;
+      }
+      violations.push(`${relPath}:${index + 1}: ${line.trim()}`);
+      break;
+    }
+  });
+
+  return violations;
+}
+
+function findLowOpacityWhiteTextViolations(lines: string[], relPath: string): string[] {
+  const violations: string[] = [];
+  const whiteOpacityRegex =
+    /(?:^|[\s"'`])((?:[a-z0-9-[\]]+:)*)(?:placeholder:)?text-white\/(\d+|\[0?\.\d+\])(?![\w-])/g;
+
+  lines.forEach((line, index) => {
+    if (hasDisabledExceptionOnLine(line)) {
+      return;
+    }
+    for (const match of line.matchAll(whiteOpacityRegex)) {
+      const variants = match[1] ?? "";
+      if (/(?:^|:)disabled:$/.test(variants) || variants.includes("disabled:")) {
+        continue;
+      }
+      const rawOpacity = match[2];
+      const opacityPercent = rawOpacity.startsWith("[")
+        ? Number.parseFloat(rawOpacity.slice(1, -1)) * 100
+        : Number.parseInt(rawOpacity, 10);
+      if (!Number.isNaN(opacityPercent) && opacityPercent < 50) {
+        violations.push(`${relPath}:${index + 1}: ${line.trim()}`);
+        break;
+      }
+    }
+  });
+
+  return violations;
+}
+
 describe("Accessibility static guardrails", () => {
   const files = collectSourceFiles(SRC_ROOT);
 
@@ -252,6 +306,70 @@ describe("Accessibility static guardrails", () => {
       violations,
       `Found contrast-reducing opacity modifier on text-text-muted — use full-opacity text-text-muted or placeholder:text-text-muted instead:\n${violations.join("\n")}`,
     ).toEqual([]);
+  });
+
+  it("forbids hardcoded `text-zinc-500`..`950` and `placeholder:text-zinc-500`..`950` on non-disabled elements (WCAG 1.4.3)", () => {
+    const violations: string[] = [];
+
+    for (const file of files) {
+      const relPath = relative(process.cwd(), file);
+      const lines = stripComments(readFileSync(file, "utf8")).split("\n");
+      violations.push(...findLowContrastZincTextViolations(lines, relPath));
+    }
+
+    expect(
+      violations,
+      `Found low-contrast text-zinc-500..950 utility — use @theme tokens (text-text-muted, text-text-secondary, or Input default placeholder) instead:\n${violations.join("\n")}`,
+    ).toEqual([]);
+  });
+
+  it("forbids low-opacity `text-white/` and `placeholder:text-white/` below 50 on non-disabled elements (WCAG 1.4.3)", () => {
+    const violations: string[] = [];
+
+    for (const file of files) {
+      const relPath = relative(process.cwd(), file);
+      const lines = stripComments(readFileSync(file, "utf8")).split("\n");
+      violations.push(...findLowOpacityWhiteTextViolations(lines, relPath));
+    }
+
+    expect(
+      violations,
+      `Found low-opacity text-white/<50 utility — use @theme tokens (text-text-muted, placeholder:text-text-muted, or text-text-secondary) instead:\n${violations.join("\n")}`,
+    ).toEqual([]);
+  });
+
+  it("flags low-contrast zinc and white/<50 fixtures while preserving disabled-state exceptions", () => {
+    const failingZincFixture = [
+      '<p className="text-xs text-zinc-500">Muted label</p>',
+      '<Input className="bg-zinc-800 placeholder:text-zinc-600" />',
+      '<span className="text-zinc-950">Too dark</span>',
+    ];
+    expect(findLowContrastZincTextViolations(failingZincFixture, "fixture.tsx")).toHaveLength(3);
+
+    const passingZincFixture = [
+      '<p className="bg-zinc-800 border-zinc-700 text-zinc-400">Allowed</p>',
+      '<button className="disabled:text-zinc-600">Disabled variant</button>',
+      '<button className="text-zinc-500 cursor-not-allowed">Cursor disabled</button>',
+      '<button aria-disabled="true" className="text-zinc-600">Aria disabled</button>',
+    ];
+    expect(findLowContrastZincTextViolations(passingZincFixture, "fixture.tsx")).toEqual([]);
+
+    const failingWhiteFixture = [
+      '<span className="text-xs text-white/30">Format hint</span>',
+      '<input className="placeholder:text-white/20" />',
+      '<p className="text-white/40">Subtitle</p>',
+      '<p className="text-white/[0.25]">Arbitrary alpha</p>',
+    ];
+    expect(findLowOpacityWhiteTextViolations(failingWhiteFixture, "fixture.tsx")).toHaveLength(4);
+
+    const passingWhiteFixture = [
+      '<span className="text-xs text-white/50">Threshold 50</span>',
+      '<span className="text-xs text-white/80">High contrast</span>',
+      '<button className="disabled:text-white/30">Disabled variant</button>',
+      '<button className="text-white/30 cursor-not-allowed">Cursor disabled</button>',
+      '<button aria-disabled="true" className="text-white/20">Aria disabled</button>',
+    ];
+    expect(findLowOpacityWhiteTextViolations(passingWhiteFixture, "fixture.tsx")).toEqual([]);
   });
 
   it("forbids `<Progress` usages that omit `aria-label`, `aria-labelledby`, or `ProgressLabel` (WCAG 4.1.2)", () => {
@@ -508,6 +626,19 @@ function relativeLuminance(hex: string): number {
   return 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
 }
 
+function blendHex(fgHex: string, bgHex: string, alpha: number): string {
+  const fg = fgHex.replace("#", "");
+  const bg = bgHex.replace("#", "");
+  const channels = [0, 2, 4].map((offset) => {
+    const f = Number.parseInt(fg.slice(offset, offset + 2), 16);
+    const b = Number.parseInt(bg.slice(offset, offset + 2), 16);
+    return Math.round(f * alpha + b * (1 - alpha))
+      .toString(16)
+      .padStart(2, "0");
+  });
+  return `#${channels.join("")}`;
+}
+
 function contrastRatio(hexA: string, hexB: string): number {
   const l1 = relativeLuminance(hexA);
   const l2 = relativeLuminance(hexB);
@@ -606,5 +737,38 @@ describe("WCAG 2.2 dark-theme contrast matrix (src/styles/globals.css)", () => {
     }
 
     expect(failures, `Failing border/surface contrast pairs:\n${failures.join("\n")}`).toEqual([]);
+  });
+
+  it("ensures --color-text-muted and --color-text-secondary achieve >= 4.5:1 on popover, zinc-800, and glassmorphic surfaces (WCAG 1.4.3)", () => {
+    const mutedHex = tokens["--color-text-muted"];
+    const secondaryHex = tokens["--color-text-secondary"];
+    const tooltipHex = tokens["--color-bg-tooltip"];
+    expect(mutedHex, "Missing token --color-text-muted in @theme").toBeDefined();
+    expect(secondaryHex, "Missing token --color-text-secondary in @theme").toBeDefined();
+    expect(tooltipHex, "Missing token --color-bg-tooltip in @theme").toBeDefined();
+
+    const migratedSurfaces: ReadonlyArray<readonly [string, string]> = [
+      ["bg-zinc-800", "#27272a"],
+      ["bg-[#141a17]", "#141a17"],
+      ["bg-bg-tooltip", tooltipHex],
+      ["bg-white/5 over bg-bg-tooltip", blendHex("#ffffff", tooltipHex, 0.05)],
+    ];
+
+    const failures: string[] = [];
+    for (const [fgName, fgHex] of [
+      ["--color-text-muted", mutedHex],
+      ["--color-text-secondary", secondaryHex],
+    ] as const) {
+      for (const [bgName, bgHex] of migratedSurfaces) {
+        const ratio = contrastRatio(fgHex, bgHex);
+        if (ratio < 4.5) {
+          failures.push(`${fgName} (${fgHex}) on ${bgName} (${bgHex}) = ${ratio.toFixed(2)}:1`);
+        }
+      }
+    }
+
+    expect(failures, `Failing migrated surface contrast pairs:\n${failures.join("\n")}`).toEqual(
+      [],
+    );
   });
 });

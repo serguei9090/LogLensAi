@@ -65,7 +65,7 @@ export function MessageContentBubble({
         <div className="flex flex-col gap-2.5">
           <div className="flex items-center gap-3">
             <TypingIndicator />
-            <span className="text-xs font-medium text-zinc-500 animate-pulse lowercase">
+            <span className="text-xs font-medium text-text-muted animate-pulse lowercase">
               {steps && steps.length > 0 ? "investigating…" : "thinking…"}
             </span>
           </div>

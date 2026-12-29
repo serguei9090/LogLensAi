@@ -170,7 +170,7 @@ export function WorkspaceEngineSettings({
             <div className="flex items-center justify-between">
               <label
                 htmlFor="drain-similarity"
-                className="text-xs font-bold uppercase tracking-wider text-zinc-500 flex items-center gap-2"
+                className="text-xs font-bold uppercase tracking-wider text-text-muted flex items-center gap-2"
               >
                 Similarity Sensitivity
                 <Info className="size-3 opacity-50" />
@@ -212,7 +212,7 @@ export function WorkspaceEngineSettings({
               id="drain-similarity"
               className="w-full h-1.5 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-emerald-500"
             />
-            <p className="text-[10px] text-zinc-500 leading-relaxed italic">
+            <p className="text-[10px] text-text-muted leading-relaxed italic">
               Determines how strict the pattern matching is. Higher = more specific clusters.
             </p>
           </div>
@@ -222,7 +222,7 @@ export function WorkspaceEngineSettings({
               <div className="flex items-center justify-between">
                 <label
                   htmlFor="drain-max-children"
-                  className="text-[10px] font-bold uppercase text-zinc-500"
+                  className="text-[10px] font-bold uppercase text-text-muted"
                 >
                   Max Branches
                 </label>
@@ -232,7 +232,7 @@ export function WorkspaceEngineSettings({
                   <button
                     type="button"
                     onClick={() => update("drain_max_children", globalSettings?.drain_max_children)}
-                    className="text-[8px] text-zinc-500 hover:text-emerald-400 uppercase font-bold transition-colors"
+                    className="text-[8px] text-text-muted hover:text-emerald-400 uppercase font-bold transition-colors"
                   >
                     Reset
                   </button>
@@ -250,7 +250,7 @@ export function WorkspaceEngineSettings({
               <div className="flex items-center justify-between">
                 <label
                   htmlFor="drain-max-clusters"
-                  className="text-[10px] font-bold uppercase text-zinc-500"
+                  className="text-[10px] font-bold uppercase text-text-muted"
                 >
                   Cluster Cap
                 </label>
@@ -260,7 +260,7 @@ export function WorkspaceEngineSettings({
                   <button
                     type="button"
                     onClick={() => update("drain_max_clusters", globalSettings?.drain_max_clusters)}
-                    className="text-[8px] text-zinc-500 hover:text-emerald-400 uppercase font-bold transition-colors"
+                    className="text-[8px] text-text-muted hover:text-emerald-400 uppercase font-bold transition-colors"
                   >
                     Reset
                   </button>
@@ -277,7 +277,7 @@ export function WorkspaceEngineSettings({
           </div>
 
           <div className="space-y-3 pt-2">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-500 flex items-center gap-2">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-text-muted flex items-center gap-2">
               Variable Masking
               <Layers className="size-3 opacity-50" />
             </h3>
@@ -318,7 +318,7 @@ export function WorkspaceEngineSettings({
                           className="bg-transparent border-none text-[10px] font-bold text-emerald-400 focus:ring-0 w-20 px-0 uppercase"
                         />
                         {isGlobal && (
-                          <span className="text-[7px] text-zinc-600 font-bold -mt-1 uppercase tracking-tighter">
+                          <span className="text-[7px] text-text-muted font-bold -mt-1 uppercase tracking-tighter">
                             GLOBAL
                           </span>
                         )}
@@ -342,7 +342,7 @@ export function WorkspaceEngineSettings({
                           update("drain_masks", m);
                         }}
                         className={cn(
-                          "p-1 text-zinc-500 hover:text-red-400 transition-all rounded focus-ring",
+                          "p-1 text-text-muted hover:text-red-400 transition-all rounded focus-ring",
                           isGlobal
                             ? "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"
                             : "opacity-100",
@@ -357,7 +357,7 @@ export function WorkspaceEngineSettings({
               <Button
                 variant="outline"
                 size="sm"
-                className="w-full border-dashed border-zinc-800 h-8 text-[10px] text-zinc-500 hover:text-emerald-400"
+                className="w-full border-dashed border-zinc-800 h-8 text-[10px] text-text-muted hover:text-emerald-400"
                 onClick={() => {
                   update("drain_masks", [
                     ...localSettings.drain_masks,
@@ -384,7 +384,7 @@ export function WorkspaceEngineSettings({
           <Button
             variant="ghost"
             onClick={handleReset}
-            className="flex items-center gap-2 px-4 h-9 text-[10px] font-bold uppercase tracking-wider text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800 transition-all border border-transparent hover:border-zinc-700"
+            className="flex items-center gap-2 px-4 h-9 text-[10px] font-bold uppercase tracking-wider text-text-muted hover:text-zinc-300 hover:bg-zinc-800 transition-all border border-transparent hover:border-zinc-700"
           >
             <RefreshCcw className="size-3" />
             Reset Overrides
