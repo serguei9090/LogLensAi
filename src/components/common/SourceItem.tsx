@@ -6,6 +6,7 @@ import { memo, useEffect, useMemo, useState } from "react";
 import { HoverActionBar } from "./HoverActionBar";
 import { IconButton } from "./IconButton";
 import { IngestionProgressBadge, type IngestionStatus } from "./IngestionProgressBadge";
+import { MoveSourceMenu } from "./MoveSourceMenu";
 
 interface SourceItemProps {
   source: LogSource;
@@ -129,6 +130,7 @@ function SourceItemImpl({
         )}
       </div>
       <HoverActionBar mode="compact" className="gap-0.5 shrink-0 pr-1">
+        <MoveSourceMenu source={source} mode="standalone" />
         {onDuplicate && (
           <IconButton
             icon={<Copy className="h-3 w-3" />}

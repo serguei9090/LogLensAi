@@ -22,6 +22,17 @@ import { TableOverlays } from "./components/TableOverlays";
 import { getHighlightedElements } from "./utils/highlightUtils";
 import { type SelectionDetails, getSelectionDetails } from "./utils/selectionUtils";
 
+const DEFAULT_BUILT_IN_COLUMN_WIDTHS: Record<string, number> = {
+  id: 80,
+  timestamp: 180,
+  ingest_timestamp: 180,
+  level: 90,
+  http_method: 80,
+  http_status: 72,
+  cluster_id: 110,
+  actions: 100,
+};
+
 export interface VirtualLogTableProps {
   readonly logs: LogEntry[];
   readonly highlights: HighlightEntry[];
@@ -138,29 +149,34 @@ export function VirtualLogTable({
     [customColumns],
   );
 
-  const handleResizeStart = useCallback(
-    (e: React.MouseEvent, colId: string) => {
-      e.preventDefault();
-      e.stopPropagation();
-
-      const startX = e.clientX;
-      const startWidth = Number.parseInt(columnWidths[colId] || "120px", 10) || 120;
-
-      const handleMouseMove = (moveEvent: MouseEvent) => {
-        const deltaX = moveEvent.clientX - startX;
-        const newWidth = Math.max(50, startWidth + deltaX);
-        setColumnWidth(colId, `${newWidth}px`);
-      };
-
-      const handleMouseUp = () => {
-        document.removeEventListener("mousemove", handleMouseMove);
-        document.removeEventListener("mouseup", handleMouseUp);
-      };
-
-      document.addEventListener("mousemove", handleMouseMove);
-      document.addEventListener("mouseup", handleMouseUp);
+  const getColumnWidth = useCallback(
+    (colId: string) => {
+      const parsed = Number.parseInt(columnWidths[colId] || "", 10);
+      if (Number.isFinite(parsed) && parsed > 0) {
+        return parsed;
+      }
+      return DEFAULT_BUILT_IN_COLUMN_WIDTHS[colId] ?? 120;
     },
-    [columnWidths, setColumnWidth],
+    [columnWidths],
+  );
+
+  const getDefaultColumnWidth = useCallback(
+    (colId: string) => {
+      if (colId in DEFAULT_BUILT_IN_COLUMN_WIDTHS) {
+        return DEFAULT_BUILT_IN_COLUMN_WIDTHS[colId];
+      }
+      const custom = customColumns.find((c) => c.id === colId);
+      const parsed = custom ? Number.parseInt(custom.width, 10) : Number.NaN;
+      return Number.isFinite(parsed) && parsed > 0 ? parsed : 120;
+    },
+    [customColumns],
+  );
+
+  const handleColumnResize = useCallback(
+    (colId: string, widthPx: number) => {
+      setColumnWidth(colId, `${widthPx}px`);
+    },
+    [setColumnWidth],
   );
 
   useEffect(() => {
@@ -484,10 +500,12 @@ export function VirtualLogTable({
                   }
                 }}
                 getColumnLabel={getColumnLabel}
+                getColumnWidth={getColumnWidth}
+                getDefaultColumnWidth={getDefaultColumnWidth}
                 onSort={onSort}
                 sortBy={sortBy}
                 sortOrder={sortOrder}
-                onResizeStart={handleResizeStart}
+                onColumnResize={handleColumnResize}
               />
               <tbody className="font-mono text-xs relative z-0 block">
                 {rowVirtualizer.getVirtualItems().map((virtualRow) => {

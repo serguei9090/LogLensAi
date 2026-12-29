@@ -1,6 +1,7 @@
 // Assume Role: Frontend Engineer (@frontend)
 
 import { ConfirmationDialog } from "@/components/common/ConfirmationDialog";
+import { MoveSourceMenu } from "@/components/common/MoveSourceMenu";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -262,6 +263,7 @@ export function ExplorerView({
                     <DropdownMenuItem onClick={() => setRenamingSourceId(source.id)}>
                       Rename
                     </DropdownMenuItem>
+                    <MoveSourceMenu source={source} hierarchy={hierarchy} mode="submenu" />
                     <DropdownMenuItem
                       className="text-error focus:text-error"
                       onClick={() =>

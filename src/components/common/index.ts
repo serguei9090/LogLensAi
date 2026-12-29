@@ -31,8 +31,17 @@ export {
   type ModelWeightsStatusData,
   type ModelWeightsStatusProps,
 } from "./ModelWeightsStatus";
+export {
+  MoveSourceMenu,
+  type MoveSourceMenuProps,
+  type FolderDestination,
+  findSourceParentFolderId,
+  flattenFolders,
+} from "./MoveSourceMenu";
 export { NativeFilePicker } from "./NativeFilePicker";
 export { ProcessingNotification } from "./ProcessingNotification";
+export { ReorderControls, type ReorderControlsProps } from "./ReorderControls";
+export { ResizeSeparator, type ResizeSeparatorProps } from "./ResizeSeparator";
 export { SearchBar } from "./SearchBar";
 export { SourceItem } from "./SourceItem";
 export { SourceSelector } from "./SourceSelector";

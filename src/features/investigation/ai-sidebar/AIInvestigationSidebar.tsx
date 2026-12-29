@@ -1,4 +1,5 @@
 import type { FilterEntry } from "@/components/common";
+import { ResizeSeparator } from "@/components/common/ResizeSeparator";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { callSidecar } from "@/lib/hooks/useSidecarBridge";
@@ -252,35 +253,6 @@ export function AIInvestigationSidebar({
     setIsEditingTitle(false);
   };
 
-  const isResizing = useRef(false);
-
-  const handleMouseMove = useCallback(
-    (e: MouseEvent) => {
-      if (!isResizing.current) {
-        return;
-      }
-      const newWidth = window.innerWidth - e.clientX;
-      if (newWidth > 320 && newWidth < 800) {
-        setSidebarWidth(newWidth);
-      }
-    },
-    [setSidebarWidth],
-  );
-
-  const stopResizing = useCallback(() => {
-    isResizing.current = false;
-    document.removeEventListener("mousemove", handleMouseMove);
-    document.removeEventListener("mouseup", stopResizing);
-    document.body.style.cursor = "default";
-  }, [handleMouseMove]);
-
-  const startResizing = useCallback(() => {
-    isResizing.current = true;
-    document.addEventListener("mousemove", handleMouseMove);
-    document.addEventListener("mouseup", stopResizing);
-    document.body.style.cursor = "col-resize";
-  }, [handleMouseMove, stopResizing]);
-
   if (!isSidebarOpen) {
     return null;
   }
@@ -295,11 +267,19 @@ export function AIInvestigationSidebar({
       }}
     >
       {/* Resize Handle */}
-      <Button
-        variant="ghost"
-        aria-label="Resize Sidebar"
-        onMouseDown={startResizing}
-        className="absolute left-[-2px] top-0 w-[4px] h-full cursor-col-resize hover:bg-emerald-500/50 transition-colors z-[100] border-none bg-transparent block p-0"
+      <ResizeSeparator
+        label="Resize AI Investigation Sidebar"
+        value={sidebarWidth}
+        min={320}
+        max={800}
+        defaultValue={450}
+        step={24}
+        shiftStep={64}
+        resizeEdge="left"
+        onChange={setSidebarWidth}
+        popoverSide="left"
+        popoverAlign="start"
+        className="absolute left-0 top-0 w-1.5 h-full hover:bg-emerald-500/50 active:bg-emerald-500 z-[100] bg-transparent"
       />
 
       <div className="p-4 border-b border-border-subtle flex items-center justify-between shrink-0 h-[65px]">
