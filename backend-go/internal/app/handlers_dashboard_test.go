@@ -3,6 +3,7 @@ package app
 import (
 	"database/sql"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -213,6 +214,197 @@ func TestGetDashboardStats_FiltersNullTimestampsBucketingAndTriage(t *testing.T)
 	}
 	if got := mf["workspace_count"].(int64); got != 1 {
 		t.Errorf("filtered workspace_count (active=[ws1]) = %d, want 1", got)
+	}
+}
+
+func TestGetDashboardStats_FilteredSummaryEdgeCases(t *testing.T) {
+	a := newAIExtraTestApp(t)
+	if a.Cluster != nil {
+		a.Cluster.Stop()
+	}
+
+	// ws-sources-only has a log_sources row but NO logs rows (must NOT be counted).
+	// ws-logs-only has logs rows but NO log_sources rows (MUST be counted).
+	// ws-nulls has logs with NULL level and NULL timestamp.
+	if _, err := a.DB.Conn.Exec(
+		`INSERT INTO log_sources (id, workspace_id, name, type, path) VALUES ('src-only', 'ws-sources-only', 'Sources Only', 'file', '/tmp/s.log')`,
+	); err != nil {
+		t.Fatalf("seed ws-sources-only source: %v", err)
+	}
+	if _, err := a.DB.Conn.Exec(
+		`INSERT INTO log_sources (id, workspace_id, name, type, path) VALUES ('src-both', 'ws-both', 'Both', 'file', '/tmp/b.log')`,
+	); err != nil {
+		t.Fatalf("seed ws-both source: %v", err)
+	}
+
+	seedLogs := []struct {
+		ws, src, cid string
+		level, ts    any
+	}{
+		{"ws-both", "src-both", "c1", "INFO", "2024-01-01 10:00:00"},
+		{"ws-logs-only", "src-unregistered", "c2", "ERROR", "2024-01-01 10:05:00"},
+		{"ws-nulls", "src-nulls", "c3", nil, nil},
+		{"ws-nulls", "src-nulls", "c3", "WARN", nil},
+	}
+	for i, l := range seedLogs {
+		if _, err := a.DB.Conn.Exec(
+			`INSERT INTO logs (workspace_id, source_id, cluster_id, level, timestamp, processed) VALUES (?, ?, ?, ?, ?, TRUE)`,
+			l.ws, l.src, l.cid, l.level, l.ts,
+		); err != nil {
+			t.Fatalf("seed log %d: %v", i, err)
+		}
+	}
+
+	t.Run("zero-match filter preserves global and active workspace_count", func(t *testing.T) {
+		resGlobal, rpcErr := a.GetDashboardStats(models.GetDashboardStatsRequest{
+			WorkspaceID: strPtr("ws-nonexistent"),
+		})
+		mg := mustMap(t, resGlobal, rpcErr)
+		if got := mg["total_logs"].(int64); got != 0 {
+			t.Errorf("total_logs = %d, want 0", got)
+		}
+		if got := mg["total_clusters"].(int64); got != 0 {
+			t.Errorf("total_clusters = %d, want 0", got)
+		}
+		if lc := mg["level_counts"].(map[string]int64); len(lc) != 0 {
+			t.Errorf("level_counts = %+v, want empty", lc)
+		}
+		tb := mg["time_bounds"].(map[string]any)
+		if tb["min"] != "" || tb["max"] != "" {
+			t.Errorf("time_bounds = %+v, want empty min/max", tb)
+		}
+		// Global logs exist in ws-both, ws-logs-only, ws-nulls (NOT ws-sources-only).
+		if got := mg["workspace_count"].(int64); got != 3 {
+			t.Errorf("global workspace_count = %d, want 3", got)
+		}
+
+		resActive, rpcErr := a.GetDashboardStats(models.GetDashboardStatsRequest{
+			WorkspaceID:        strPtr("ws-both"),
+			StartTime:          strPtr("2030-01-01 00:00:00"),
+			EndTime:            strPtr("2030-01-02 00:00:00"),
+			ActiveWorkspaceIDs: []string{"ws-sources-only", "ws-logs-only"},
+		})
+		ma := mustMap(t, resActive, rpcErr)
+		if got := ma["total_logs"].(int64); got != 0 {
+			t.Errorf("zero-match time range total_logs = %d, want 0", got)
+		}
+		// Only ws-logs-only has rows in logs; ws-sources-only does not.
+		if got := ma["workspace_count"].(int64); got != 1 {
+			t.Errorf("active workspace_count = %d, want 1", got)
+		}
+	})
+
+	t.Run("duplicate ActiveWorkspaceIDs are deduplicated", func(t *testing.T) {
+		res, rpcErr := a.GetDashboardStats(models.GetDashboardStatsRequest{
+			WorkspaceID:        strPtr("ws-both"),
+			ActiveWorkspaceIDs: []string{"ws-both", "ws-both", "ws-logs-only", "ws-logs-only", "ws-sources-only", "ws-sources-only"},
+		})
+		m := mustMap(t, res, rpcErr)
+		if got := m["workspace_count"].(int64); got != 2 {
+			t.Errorf("workspace_count with duplicate active IDs = %d, want 2", got)
+		}
+	})
+
+	t.Run("over 64 unique ActiveWorkspaceIDs uses COUNT DISTINCT fallback", func(t *testing.T) {
+		activeIDs := make([]string, 0, 72)
+		activeIDs = append(activeIDs, "ws-both", "ws-both", "ws-logs-only", "ws-sources-only")
+		for i := 0; i < 68; i++ {
+			activeIDs = append(activeIDs, fmt.Sprintf("ws-extra-%d", i))
+		}
+		res, rpcErr := a.GetDashboardStats(models.GetDashboardStatsRequest{
+			WorkspaceID:        strPtr("ws-both"),
+			ActiveWorkspaceIDs: activeIDs,
+		})
+		m := mustMap(t, res, rpcErr)
+		if got := m["workspace_count"].(int64); got != 2 {
+			t.Errorf("workspace_count with >64 active IDs = %d, want 2", got)
+		}
+	})
+
+	t.Run("NULL levels and NULL timestamps on filtered query", func(t *testing.T) {
+		res, rpcErr := a.GetDashboardStats(models.GetDashboardStatsRequest{
+			WorkspaceID:        strPtr("ws-nulls"),
+			ActiveWorkspaceIDs: []string{"ws-nulls", "ws-logs-only"},
+		})
+		m := mustMap(t, res, rpcErr)
+		if got := m["total_logs"].(int64); got != 2 {
+			t.Errorf("total_logs = %d, want 2", got)
+		}
+		if got := m["total_clusters"].(int64); got != 1 {
+			t.Errorf("total_clusters = %d, want 1", got)
+		}
+		if got := m["workspace_count"].(int64); got != 2 {
+			t.Errorf("workspace_count = %d, want 2", got)
+		}
+		if got := m["bucket_interval"].(string); got != "1 hour" {
+			t.Errorf("bucket_interval = %q, want %q", got, "1 hour")
+		}
+		tb := m["time_bounds"].(map[string]any)
+		if tb["min"] != "" || tb["max"] != "" {
+			t.Errorf("time_bounds = %+v, want empty min/max for all-NULL timestamps", tb)
+		}
+		lc := m["level_counts"].(map[string]int64)
+		if lc["WARN"] != 1 || lc[""] != 1 {
+			t.Errorf("level_counts = %+v, want WARN=1 and ''=1", lc)
+		}
+	})
+}
+
+func TestFetchDashboardSummary_ExplainPushesWhereIntoLogsScan(t *testing.T) {
+	a := newAIExtraTestApp(t)
+	if a.Cluster != nil {
+		a.Cluster.Stop()
+	}
+
+	// Seed rows across workspaces so DuckDB plans a real table scan instead of EMPTY_RESULT.
+	for i, l := range []struct{ ws, src, ts string }{
+		{"ws-1", "src-1", "2024-01-01 01:00:00"},
+		{"ws-2", "src-2", "2024-01-01 02:00:00"},
+	} {
+		if _, err := a.DB.Conn.Exec(
+			`INSERT INTO logs (workspace_id, source_id, cluster_id, level, timestamp, processed) VALUES (?, ?, 'c1', 'INFO', ?, TRUE)`,
+			l.ws, l.src, l.ts,
+		); err != nil {
+			t.Fatalf("seed log %d: %v", i, err)
+		}
+	}
+
+	whereSQL, params, _ := a.prepareDashboardWhere(
+		"ws-1",
+		"src-1",
+		"2024-01-01 00:00:00",
+		"2024-01-01 04:00:00",
+		[]string{"ws-1", "ws-2"},
+	)
+	query := buildDashboardSummaryQuery(true, whereSQL)
+
+	rows, err := a.DB.Conn.Query("EXPLAIN "+query, params...)
+	if err != nil {
+		t.Fatalf("EXPLAIN filtered dashboard summary query: %v", err)
+	}
+	defer rows.Close()
+
+	var planBuilder strings.Builder
+	for rows.Next() {
+		var key, val string
+		if err := rows.Scan(&key, &val); err != nil {
+			t.Fatalf("scan EXPLAIN row: %v", err)
+		}
+		planBuilder.WriteString(key)
+		planBuilder.WriteString(":\n")
+		planBuilder.WriteString(val)
+		planBuilder.WriteString("\n")
+	}
+	plan := planBuilder.String()
+
+	if !strings.Contains(plan, "SEQ_SCAN") || !strings.Contains(plan, "logs") {
+		t.Fatalf("expected EXPLAIN plan to scan logs table, got:\n%s", plan)
+	}
+	if !strings.Contains(plan, "Filters:") {
+		t.Errorf("expected EXPLAIN plan to push WHERE Filters into logs scan, got:\n%s", plan)
+	}
+	if !strings.Contains(plan, "workspace_id") || !strings.Contains(plan, "source_id") || !strings.Contains(plan, "timestamp") {
+		t.Errorf("expected EXPLAIN plan to reference pushed workspace_id, source_id, and timestamp filters, got:\n%s", plan)
 	}
 }
 

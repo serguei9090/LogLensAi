@@ -196,9 +196,79 @@ func resolveDashboardBucketParams(minRaw, maxRaw sql.NullString) (bucketInterval
 	return
 }
 
+const maxDashboardWorkspaceExistsTerms = 64
+
+func buildDashboardSummaryQuery(filtered bool, whereSQL string) string {
+	wsCountExpr := "COUNT(DISTINCT l.workspace_id)"
+	if filtered {
+		wsCountExpr = "CAST(0 AS BIGINT)"
+	}
+	return `
+		SELECT
+			GROUPING(l.level) AS is_total,
+			l.level,
+			COUNT(*) AS cnt,
+			MIN(l.timestamp) AS min_ts,
+			MAX(l.timestamp) AS max_ts,
+			COUNT(DISTINCT l.cluster_id) AS total_clusters,
+			` + wsCountExpr + ` AS workspace_count
+		FROM logs l` + whereSQL + `
+		GROUP BY GROUPING SETS ((), (l.level))`
+}
+
+func (a *App) fetchDashboardWorkspaceCount(activeWorkspaceIDs []string) int64 {
+	if a.DB == nil || a.DB.Conn == nil {
+		return 0
+	}
+
+	var query string
+	var args []any
+
+	if len(activeWorkspaceIDs) > 0 {
+		uniqueIDs := make([]string, 0, len(activeWorkspaceIDs))
+		seen := make(map[string]struct{}, len(activeWorkspaceIDs))
+		for _, id := range activeWorkspaceIDs {
+			if _, ok := seen[id]; ok {
+				continue
+			}
+			seen[id] = struct{}{}
+			uniqueIDs = append(uniqueIDs, id)
+		}
+
+		if len(uniqueIDs) <= maxDashboardWorkspaceExistsTerms {
+			terms := make([]string, len(uniqueIDs))
+			args = make([]any, len(uniqueIDs))
+			for i, id := range uniqueIDs {
+				terms[i] = "CAST(EXISTS (SELECT 1 FROM logs WHERE workspace_id = ?) AS BIGINT)"
+				args[i] = id
+			}
+			query = "SELECT " + strings.Join(terms, " + ")
+		} else {
+			placeholders := make([]string, len(uniqueIDs))
+			args = make([]any, len(uniqueIDs))
+			for i, id := range uniqueIDs {
+				placeholders[i] = "?"
+				args[i] = id
+			}
+			query = "SELECT COUNT(DISTINCT workspace_id) FROM logs WHERE workspace_id IN (" + strings.Join(placeholders, ", ") + ")"
+		}
+	} else {
+		query = "SELECT COUNT(DISTINCT workspace_id) FROM logs"
+	}
+
+	var count int64
+	if err := a.DB.Conn.QueryRow(query, args...).Scan(&count); err != nil {
+		log.Printf("[Dashboard] Failed to fetch dashboard workspace count: %v", err)
+		return 0
+	}
+	return count
+}
+
 // fetchDashboardSummary consolidates bucket time bounds, total logs, level
-// counts, distinct cluster count, and workspace count into a single pass over
-// logs using GROUPING SETS.
+// counts, and distinct cluster count into a single scoped pass over logs using
+// GROUPING SETS. When filters are active, workspace_count is fetched in a
+// separate lightweight query so DuckDB can push WHERE predicates into the logs
+// scan.
 func (a *App) fetchDashboardSummary(workspaceID, sourceID, startTime, endTime string, activeWorkspaceIDs []string, whereSQL string, params []any) dashboardSummary {
 	out := dashboardSummary{
 		bucketIntervalStr: "1 hour",
@@ -206,67 +276,14 @@ func (a *App) fetchDashboardSummary(workspaceID, sourceID, startTime, endTime st
 		levelCounts:       map[string]int64{},
 	}
 
-	var query string
-	var queryArgs []any
+	filtered := workspaceID != "" || sourceID != "" || startTime != "" || endTime != ""
+	query := buildDashboardSummaryQuery(filtered, whereSQL)
 
-	if workspaceID == "" && sourceID == "" && startTime == "" && endTime == "" {
-		// Unfiltered (or activeWorkspaceIDs-only): whereSQL matches workspace_count's
-		// scope exactly, so no FILTER clauses are needed.
-		query = `
-			SELECT
-				GROUPING(l.level) AS is_total,
-				l.level,
-				COUNT(*) AS cnt,
-				MIN(l.timestamp) AS min_ts,
-				MAX(l.timestamp) AS max_ts,
-				COUNT(DISTINCT l.cluster_id) AS total_clusters,
-				COUNT(DISTINCT l.workspace_id) AS workspace_count
-			FROM logs l` + whereSQL + `
-			GROUP BY GROUPING SETS ((), (l.level))`
-		queryArgs = params
-	} else {
-		filterPred := strings.TrimPrefix(whereSQL, " WHERE ")
-		queryArgs = make([]any, 0, len(params)+len(activeWorkspaceIDs))
-		queryArgs = append(queryArgs, params...)
-
-		wsCountExpr := "COUNT(DISTINCT workspace_id)"
-		if len(activeWorkspaceIDs) > 0 {
-			placeholders := make([]string, len(activeWorkspaceIDs))
-			for i, id := range activeWorkspaceIDs {
-				placeholders[i] = "?"
-				queryArgs = append(queryArgs, id)
-			}
-			wsCountExpr = "COUNT(DISTINCT workspace_id) FILTER (WHERE workspace_id IN (" + strings.Join(placeholders, ", ") + "))"
-		}
-
-		query = `
-			WITH flagged AS (
-				SELECT
-					l.level,
-					l.timestamp,
-					l.cluster_id,
-					l.workspace_id,
-					(` + filterPred + `) AS matched
-				FROM logs l
-			)
-			SELECT
-				GROUPING(level) AS is_total,
-				level,
-				COUNT(*) FILTER (WHERE matched) AS cnt,
-				MIN(timestamp) FILTER (WHERE matched) AS min_ts,
-				MAX(timestamp) FILTER (WHERE matched) AS max_ts,
-				COUNT(DISTINCT cluster_id) FILTER (WHERE matched) AS total_clusters,
-				` + wsCountExpr + ` AS workspace_count
-			FROM flagged
-			GROUP BY GROUPING SETS ((), (level))`
-	}
-
-	rows, err := a.DB.Conn.Query(query, queryArgs...)
+	rows, err := a.DB.Conn.Query(query, params...)
 	if err != nil {
 		log.Printf("[Dashboard] Failed to fetch dashboard summary: %v", err)
 		return out
 	}
-	defer rows.Close()
 
 	for rows.Next() {
 		var isTotal int
@@ -283,6 +300,11 @@ func (a *App) fetchDashboardSummary(workspaceID, sourceID, startTime, endTime st
 		} else if cnt > 0 {
 			out.levelCounts[level.String] = cnt
 		}
+	}
+	_ = rows.Close()
+
+	if filtered {
+		out.workspaceCount = a.fetchDashboardWorkspaceCount(activeWorkspaceIDs)
 	}
 	return out
 }
