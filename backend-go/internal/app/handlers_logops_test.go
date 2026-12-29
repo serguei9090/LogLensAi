@@ -1,14 +1,20 @@
 package app
 
 import (
+	"bufio"
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
+	"database/sql"
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"os"
 	"path/filepath"
+	"reflect"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -416,6 +422,480 @@ func TestExportLogs_RelativeFilenameConfinedToExportDir(t *testing.T) {
 	}
 	if !strings.Contains(string(b), "relative export") {
 		t.Errorf("relative export content = %q", string(b))
+	}
+}
+
+func TestExportLogs_SchemaParity(t *testing.T) {
+	a := newLogOpsTestApp(t)
+	ws := "export-parity-ws"
+	c1 := "c1"
+
+	id1 := seedLogRow(t, a, ws, "src1", "ERROR", "2024-01-01 00:00:01", "request failed 500", &c1, `{"ip":"10.0.0.1","status":"500"}`)
+	if _, err := a.DB.Conn.Exec(`UPDATE logs SET has_comment = TRUE, comment = 'needs triage' WHERE id = ?`, id1); err != nil {
+		t.Fatalf("update comment: %v", err)
+	}
+	_ = seedLogRow(t, a, ws, "src2", "INFO", "2024-01-01 00:00:02", "healthy check", nil, "")
+	seedCluster(t, a, ws, c1, "request failed <*>", 1)
+
+	getRes, rpcErr := a.GetLogs(models.GetLogsRequest{
+		WorkspaceID: ws,
+		Limit:       100,
+		SortBy:      "id",
+		SortOrder:   "DESC",
+	})
+	refMap := logopsAsMap(t, getRes, rpcErr)
+	refLogs, ok := refMap["logs"].([]map[string]any)
+	if !ok || len(refLogs) != 2 {
+		t.Fatalf("reference GetLogs = %+v", refMap["logs"])
+	}
+	refJSONBytes, err := json.MarshalIndent(refLogs, "", "  ")
+	if err != nil {
+		t.Fatalf("marshal reference logs: %v", err)
+	}
+
+	// JSON parity check (both semantic and exact indented formatting).
+	jsonPath := filepath.Join(a.ExportDir(), "parity.json")
+	res, rpcErr := a.ExportLogs(models.ExportLogsRequest{
+		WorkspaceID: ws,
+		Filepath:    jsonPath,
+		Format:      "json",
+	})
+	m := logopsAsMap(t, res, rpcErr)
+	if m["count"] != 2 {
+		t.Fatalf("json count = %v, want 2", m["count"])
+	}
+	gotJSONBytes, err := os.ReadFile(jsonPath)
+	if err != nil {
+		t.Fatalf("ReadFile json: %v", err)
+	}
+	if !bytes.Equal(gotJSONBytes, refJSONBytes) {
+		t.Errorf("JSON export mismatch:\ngot:\n%s\nwant:\n%s", string(gotJSONBytes), string(refJSONBytes))
+	}
+
+	var decoded []map[string]any
+	if err := json.Unmarshal(gotJSONBytes, &decoded); err != nil {
+		t.Fatalf("Unmarshal json export: %v", err)
+	}
+	for i, row := range decoded {
+		if _, hasClusterCount := row["_cluster_count"]; !hasClusterCount {
+			t.Errorf("row %d missing _cluster_count key in JSON export", i)
+		}
+		if len(row) != 17 {
+			t.Errorf("row %d has %d keys, want 17", i, len(row))
+		}
+	}
+
+	// CSV parity check (exact 16 columns, _cluster_count excluded, CRLF).
+	csvPath := filepath.Join(a.ExportDir(), "parity.csv")
+	res, rpcErr = a.ExportLogs(models.ExportLogsRequest{
+		WorkspaceID: ws,
+		Filepath:    csvPath,
+		Format:      "csv",
+	})
+	m = logopsAsMap(t, res, rpcErr)
+	if m["count"] != 2 {
+		t.Fatalf("csv count = %v, want 2", m["count"])
+	}
+	csvRaw, err := os.ReadFile(csvPath)
+	if err != nil {
+		t.Fatalf("ReadFile csv: %v", err)
+	}
+	if !bytes.Contains(csvRaw, []byte("\r\n")) {
+		t.Errorf("expected CRLF line endings in CSV export")
+	}
+	records, err := csv.NewReader(bytes.NewReader(csvRaw)).ReadAll()
+	if err != nil {
+		t.Fatalf("ReadAll csv: %v", err)
+	}
+	if len(records) != 3 {
+		t.Fatalf("csv rows = %d, want 3", len(records))
+	}
+	if !reflect.DeepEqual(records[0], exportColumnOrder) {
+		t.Errorf("csv header = %v, want %v", records[0], exportColumnOrder)
+	}
+	for _, col := range records[0] {
+		if col == "_cluster_count" {
+			t.Errorf("_cluster_count must not appear in CSV header")
+		}
+	}
+	// Row 0 is newest (id2, unclustered), Row 1 is id1 (clustered, commented).
+	if records[1][4] != "healthy check" || records[1][11] != "{}" || records[1][14] != "" || records[1][15] != "healthy check" {
+		t.Errorf("unexpected unclustered CSV row: %v", records[1])
+	}
+	if records[2][4] != "request failed 500" || records[2][9] != "True" || records[2][10] != "needs triage" ||
+		records[2][11] != `{"ip":"10.0.0.1","status":"500"}` || records[2][13] != "request failed <*>" ||
+		records[2][14] != "50" || records[2][15] != "request failed 500" {
+		t.Errorf("unexpected clustered CSV row: %v", records[2])
+	}
+}
+
+func TestExportLogs_JSON_Empty(t *testing.T) {
+	a := newLogOpsTestApp(t)
+	out := filepath.Join(a.ExportDir(), "empty.json")
+	res, rpcErr := a.ExportLogs(models.ExportLogsRequest{WorkspaceID: "no-such-ws", Filepath: out, Format: "json"})
+	m := logopsAsMap(t, res, rpcErr)
+	if m["count"] != 0 {
+		t.Fatalf("count = %v, want 0", m["count"])
+	}
+	b, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(b) != "[]" {
+		t.Errorf("empty JSON export = %q, want %q", string(b), "[]")
+	}
+}
+
+func TestExportLogs_FusionOffsetsAndEmptyFusion(t *testing.T) {
+	a := newLogOpsTestApp(t)
+	ws := "export-fusion-ws"
+
+	_, rpcErr := a.UpdateFusionConfig(models.UpdateFusionConfigRequest{
+		WorkspaceID: ws,
+		FusionID:    "f1",
+		Sources: []models.FusionSourceConfig{
+			{SourceID: "enabled-src", Enabled: true, TzOffset: 3},
+			{SourceID: "disabled-src", Enabled: false, TzOffset: 5},
+		},
+	})
+	if rpcErr != nil {
+		t.Fatalf("UpdateFusionConfig: %+v", rpcErr)
+	}
+
+	seedLogRow(t, a, ws, "enabled-src", "INFO", "2024-01-01 10:00:00", "from enabled", nil, "")
+	seedLogRow(t, a, ws, "disabled-src", "INFO", "2024-01-01 10:00:00", "from disabled", nil, "")
+
+	jsonOut := filepath.Join(a.ExportDir(), "fused.json")
+	res, rpcErr := a.ExportLogs(models.ExportLogsRequest{
+		WorkspaceID: ws,
+		Filepath:    jsonOut,
+		Format:      "json",
+		FusionID:    strPtr("f1"),
+	})
+	m := logopsAsMap(t, res, rpcErr)
+	if m["count"] != 1 {
+		t.Fatalf("fused json count = %v, want 1", m["count"])
+	}
+	b, err := os.ReadFile(jsonOut)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []map[string]any
+	if err := json.Unmarshal(b, &rows); err != nil {
+		t.Fatalf("Unmarshal fused json: %v", err)
+	}
+	if len(rows) != 1 || rows[0]["source_id"] != "enabled-src" || rows[0]["timestamp"] != "2024-01-01 13:00:00" {
+		t.Fatalf("unexpected fused json rows: %+v", rows)
+	}
+
+	// Empty fusion (no enabled sources) -> 0-byte CSV and "[]" JSON with count 0.
+	emptyCSV := filepath.Join(a.ExportDir(), "empty-fusion.csv")
+	res, rpcErr = a.ExportLogs(models.ExportLogsRequest{
+		WorkspaceID: ws,
+		Filepath:    emptyCSV,
+		Format:      "csv",
+		FusionID:    strPtr("no-enabled-fusion"),
+	})
+	m = logopsAsMap(t, res, rpcErr)
+	if m["count"] != 0 {
+		t.Fatalf("empty fusion csv count = %v, want 0", m["count"])
+	}
+	if data, err := os.ReadFile(emptyCSV); err != nil || len(data) != 0 {
+		t.Errorf("empty fusion csv = %q (err=%v), want 0 bytes", string(data), err)
+	}
+
+	emptyJSON := filepath.Join(a.ExportDir(), "empty-fusion.json")
+	res, rpcErr = a.ExportLogs(models.ExportLogsRequest{
+		WorkspaceID: ws,
+		Filepath:    emptyJSON,
+		Format:      "json",
+		FusionID:    strPtr("no-enabled-fusion"),
+	})
+	m = logopsAsMap(t, res, rpcErr)
+	if m["count"] != 0 {
+		t.Fatalf("empty fusion json count = %v, want 0", m["count"])
+	}
+	if data, err := os.ReadFile(emptyJSON); err != nil || string(data) != "[]" {
+		t.Errorf("empty fusion json = %q (err=%v), want []", string(data), err)
+	}
+}
+
+func TestExportLogs_TemporalOffsets(t *testing.T) {
+	a := newLogOpsTestApp(t)
+	ws := "export-temporal-ws"
+
+	if _, err := a.DB.Conn.Exec(`INSERT INTO temporal_offsets (workspace_id, source_id, offset_seconds) VALUES (?, 'src1', 90)`, ws); err != nil {
+		t.Fatalf("insert temporal_offsets: %v", err)
+	}
+	_, rpcErr := a.UpdateFusionConfig(models.UpdateFusionConfigRequest{
+		WorkspaceID: ws,
+		FusionID:    "f1",
+		Sources:     []models.FusionSourceConfig{{SourceID: "src1", Enabled: true, TzOffset: 2}},
+	})
+	if rpcErr != nil {
+		t.Fatalf("UpdateFusionConfig: %+v", rpcErr)
+	}
+	seedLogRow(t, a, ws, "src1", "INFO", "2024-01-01 10:00:00.250", "shifted line", nil, "")
+
+	// Non-fusion: temporal offset (+90s) preserves fractional ms.
+	plainOut := filepath.Join(a.ExportDir(), "temporal.json")
+	res, rpcErr := a.ExportLogs(models.ExportLogsRequest{WorkspaceID: ws, Filepath: plainOut, Format: "json"})
+	_ = logopsAsMap(t, res, rpcErr)
+	var plainRows []map[string]any
+	if b, err := os.ReadFile(plainOut); err != nil || json.Unmarshal(b, &plainRows) != nil {
+		t.Fatalf("read/unmarshal plain temporal export: %v", err)
+	}
+	if plainRows[0]["timestamp"] != "2024-01-01 10:01:30.250" {
+		t.Errorf("temporal timestamp = %v, want 2024-01-01 10:01:30.250", plainRows[0]["timestamp"])
+	}
+
+	// Fusion: temporal offset (+90s) then fusion tz_offset (+2h).
+	fusedOut := filepath.Join(a.ExportDir(), "temporal-fused.json")
+	res, rpcErr = a.ExportLogs(models.ExportLogsRequest{WorkspaceID: ws, Filepath: fusedOut, Format: "json", FusionID: strPtr("f1")})
+	_ = logopsAsMap(t, res, rpcErr)
+	var fusedRows []map[string]any
+	if b, err := os.ReadFile(fusedOut); err != nil || json.Unmarshal(b, &fusedRows) != nil {
+		t.Fatalf("read/unmarshal fused temporal export: %v", err)
+	}
+	if fusedRows[0]["timestamp"] != "2024-01-01 12:01:30" {
+		t.Errorf("fused temporal timestamp = %v, want 2024-01-01 12:01:30", fusedRows[0]["timestamp"])
+	}
+}
+
+func TestExportLogs_FastPathHydration(t *testing.T) {
+	a := newLogOpsTestApp(t)
+	ws := "export-hydrate-ws"
+
+	ingestRes, rpcErr := a.IngestLogs(models.IngestLogsRequest{Logs: []models.IngestLogEntry{
+		{WorkspaceID: ws, SourceID: "fp-src", RawText: "hydrated from fastpath", Level: "INFO", Timestamp: strPtr("2024-01-01 00:00:01")},
+	}})
+	_ = logopsAsMap(t, ingestRes, rpcErr)
+
+	// Clear inline raw_text so ExportLogs must hydrate via FastPath.GetLine.
+	if _, err := a.DB.Conn.Exec(`UPDATE logs SET raw_text = '', processed = TRUE WHERE workspace_id = ? AND source_id = 'fp-src'`, ws); err != nil {
+		t.Fatalf("clear raw_text: %v", err)
+	}
+
+	// Row with missing fast-path backing -> "<Missing log content>".
+	if _, err := a.DB.Conn.Exec(`
+		INSERT INTO logs (id, workspace_id, source_id, line_id, raw_text, timestamp, ingest_timestamp, level, has_comment, processed)
+		VALUES (100, ?, 'missing-src', 999, '', '2024-01-01 00:00:02', '2024-01-01 00:00:02', 'WARN', FALSE, TRUE)
+	`, ws); err != nil {
+		t.Fatalf("insert missing-src row: %v", err)
+	}
+
+	// Row with NULL raw_text, source_id, line_id -> "".
+	if _, err := a.DB.Conn.Exec(`
+		INSERT INTO logs (id, workspace_id, source_id, line_id, raw_text, timestamp, ingest_timestamp, level, has_comment, processed)
+		VALUES (101, ?, NULL, NULL, NULL, '2024-01-01 00:00:03', '2024-01-01 00:00:03', 'INFO', FALSE, TRUE)
+	`, ws); err != nil {
+		t.Fatalf("insert null-src row: %v", err)
+	}
+
+	out := filepath.Join(a.ExportDir(), "hydrated.json")
+	res, rpcErr := a.ExportLogs(models.ExportLogsRequest{WorkspaceID: ws, Filepath: out, Format: "json"})
+	m := logopsAsMap(t, res, rpcErr)
+	if m["count"] != 3 {
+		t.Fatalf("count = %v, want 3", m["count"])
+	}
+	b, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []map[string]any
+	if err := json.Unmarshal(b, &rows); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+	// Ordered by id DESC: null-src (0), missing-src (1), fp-src (2).
+	if rows[0]["raw_text"] != "" || rows[0]["message"] != "" {
+		t.Errorf("null-src row = raw_text:%q message:%q, want empty strings", rows[0]["raw_text"], rows[0]["message"])
+	}
+	if rows[1]["raw_text"] != "<Missing log content>" || rows[1]["message"] != "<Missing log content>" {
+		t.Errorf("missing-src row = raw_text:%q message:%q", rows[1]["raw_text"], rows[1]["message"])
+	}
+	if rows[2]["raw_text"] != "hydrated from fastpath" || rows[2]["message"] != "hydrated from fastpath" {
+		t.Errorf("fp-src row = raw_text:%q message:%q", rows[2]["raw_text"], rows[2]["message"])
+	}
+}
+
+func TestExportLogs_FacetsEdgeCases(t *testing.T) {
+	// Unit-test malformed / non-object / NULL / whitespace facets normalization.
+	cases := []struct {
+		name string
+		in   sql.NullString
+		want string
+	}{
+		{name: "null", in: sql.NullString{Valid: false}, want: "{}"},
+		{name: "empty", in: sql.NullString{String: "", Valid: true}, want: "{}"},
+		{name: "whitespace", in: sql.NullString{String: "   ", Valid: true}, want: "{}"},
+		{name: "malformed", in: sql.NullString{String: "{bad json", Valid: true}, want: "{}"},
+		{name: "json_null", in: sql.NullString{String: "null", Valid: true}, want: "{}"},
+		{name: "json_array", in: sql.NullString{String: `[1,2]`, Valid: true}, want: "{}"},
+		{name: "json_string", in: sql.NullString{String: `"abc"`, Valid: true}, want: "{}"},
+		{name: "valid_object", in: sql.NullString{String: `{"k":"v"}`, Valid: true}, want: `{"k":"v"}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := string(normalizeExportFacets(tc.in))
+			if got != tc.want {
+				t.Errorf("normalizeExportFacets(%+v) = %q, want %q", tc.in, got, tc.want)
+			}
+		})
+	}
+
+	// Integration test via DuckDB for NULL, JSON null, array, and valid object.
+	a := newLogOpsTestApp(t)
+	ws := "export-facets-ws"
+	seedLogRow(t, a, ws, "src", "INFO", "2024-01-01 00:00:01", "null facets", nil, "")
+	seedLogRow(t, a, ws, "src", "INFO", "2024-01-01 00:00:02", "json null", nil, "null")
+	seedLogRow(t, a, ws, "src", "INFO", "2024-01-01 00:00:03", "json array", nil, `[1,2]`)
+	seedLogRow(t, a, ws, "src", "INFO", "2024-01-01 00:00:04", "valid obj", nil, `{"env":"prod"}`)
+
+	jsonOut := filepath.Join(a.ExportDir(), "facets.json")
+	res, rpcErr := a.ExportLogs(models.ExportLogsRequest{WorkspaceID: ws, Filepath: jsonOut, Format: "json"})
+	_ = logopsAsMap(t, res, rpcErr)
+	b, err := os.ReadFile(jsonOut)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var jsonRows []map[string]any
+	if err := json.Unmarshal(b, &jsonRows); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+	if len(jsonRows) != 4 {
+		t.Fatalf("len = %d, want 4", len(jsonRows))
+	}
+	if got := jsonRows[0]["facets"].(map[string]any); got["env"] != "prod" {
+		t.Errorf("valid obj facets = %+v", got)
+	}
+	for i := 1; i < 4; i++ {
+		got, ok := jsonRows[i]["facets"].(map[string]any)
+		if !ok || len(got) != 0 {
+			t.Errorf("row %d facets = %#v, want empty object {}", i, jsonRows[i]["facets"])
+		}
+	}
+
+	csvOut := filepath.Join(a.ExportDir(), "facets.csv")
+	res, rpcErr = a.ExportLogs(models.ExportLogsRequest{WorkspaceID: ws, Filepath: csvOut, Format: "csv"})
+	_ = logopsAsMap(t, res, rpcErr)
+	csvBytes, err := os.ReadFile(csvOut)
+	if err != nil {
+		t.Fatal(err)
+	}
+	records, err := csv.NewReader(bytes.NewReader(csvBytes)).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if records[1][11] != `{"env":"prod"}` {
+		t.Errorf("csv valid facets = %q", records[1][11])
+	}
+	for i := 2; i <= 4; i++ {
+		if records[i][11] != "{}" {
+			t.Errorf("csv row %d facets = %q, want {}", i, records[i][11])
+		}
+	}
+}
+
+func TestExportLogs_MidStreamErrorCleansUpTempFile(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "aborted.json")
+	sentinel := errors.New("simulated mid-stream failure")
+
+	err := writeExportFileAtomically(target, false, func(bw *bufio.Writer) error {
+		_, _ = bw.WriteString("[\n  {\"partial\": true")
+		return sentinel
+	})
+	if !errors.Is(err, sentinel) {
+		t.Fatalf("err = %v, want %v", err, sentinel)
+	}
+	if _, statErr := os.Stat(target); !os.IsNotExist(statErr) {
+		t.Errorf("target file should not exist after mid-stream failure")
+	}
+	entries, readErr := os.ReadDir(dir)
+	if readErr != nil {
+		t.Fatalf("ReadDir: %v", readErr)
+	}
+	if len(entries) != 0 {
+		t.Errorf("expected temp file to be cleaned up, found: %v", entries)
+	}
+}
+
+func BenchmarkExportLogs(b *testing.B) {
+	for _, rowCount := range []int{10000, 100000} {
+		dbPath := filepath.Join(b.TempDir(), fmt.Sprintf("bench-%d.duckdb", rowCount))
+		a, err := NewApp(dbPath)
+		if err != nil {
+			b.Fatalf("NewApp: %v", err)
+		}
+		ws := "bench-ws"
+		if _, err := a.DB.Conn.Exec(`
+			INSERT INTO logs (workspace_id, source_id, line_id, raw_text, timestamp, ingest_timestamp, level, cluster_id, has_comment, comment, facets, processed)
+			SELECT
+				?,
+				'src-' || (i % 4),
+				i,
+				'2024-01-01 00:00:00 INFO service=api req_id=' || i || ' handled request with payload size=' || (i % 1024),
+				'2024-01-01 00:00:00',
+				'2024-01-01 00:00:00',
+				CASE WHEN i % 10 = 0 THEN 'ERROR' ELSE 'INFO' END,
+				'c-' || (i % 5),
+				FALSE,
+				NULL,
+				CAST('{"ip":"10.0.0.1","service":"api","status":"200"}' AS JSON),
+				TRUE
+			FROM range(?) t(i)
+		`, ws, rowCount); err != nil {
+			_ = a.Close()
+			b.Fatalf("seed %d rows: %v", rowCount, err)
+		}
+		for c := 0; c < 5; c++ {
+			if _, err := a.DB.Conn.Exec(
+				`INSERT INTO clusters (workspace_id, cluster_id, template, count) VALUES (?, ?, ?, ?)`,
+				ws, fmt.Sprintf("c-%d", c), "service=api req_id=<*> handled request", rowCount/5,
+			); err != nil {
+				_ = a.Close()
+				b.Fatalf("seed cluster: %v", err)
+			}
+		}
+
+		for _, format := range []string{"csv", "json"} {
+			name := fmt.Sprintf("rows=%d/format=%s", rowCount, format)
+			b.Run(name, func(b *testing.B) {
+				outPath := filepath.Join(a.ExportDir(), fmt.Sprintf("bench-%d.%s", rowCount, format))
+				b.ReportAllocs()
+
+				runtime.GC()
+				var baseMem runtime.MemStats
+				runtime.ReadMemStats(&baseMem)
+				var peakLive uint64
+
+				b.ResetTimer()
+				for i := 0; i < b.N; i++ {
+					res, rpcErr := a.ExportLogs(models.ExportLogsRequest{
+						WorkspaceID: ws,
+						Filepath:    outPath,
+						Format:      format,
+						Overwrite:   true,
+					})
+					if rpcErr != nil {
+						b.Fatalf("ExportLogs: %+v", rpcErr)
+					}
+					if m, ok := res.(map[string]any); !ok || m["count"] != rowCount {
+						b.Fatalf("unexpected export result: %+v", res)
+					}
+					var cur runtime.MemStats
+					runtime.ReadMemStats(&cur)
+					if cur.HeapAlloc > baseMem.HeapAlloc {
+						if delta := cur.HeapAlloc - baseMem.HeapAlloc; delta > peakLive {
+							peakLive = delta
+						}
+					}
+				}
+				b.StopTimer()
+				b.ReportMetric(float64(peakLive)/(1024*1024), "heap-MB")
+			})
+		}
+		_ = a.Close()
 	}
 }
 
