@@ -1,18 +1,28 @@
 package app
 
 import (
+	"bufio"
+	"bytes"
+	"database/sql"
 	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"loglensai/backend-go/internal/models"
 )
 
-const envAllowedExportDirs = "LOGLENS_EXPORT_DIRS"
+const (
+	envAllowedExportDirs = "LOGLENS_EXPORT_DIRS"
+	exportRowLimit       = 1000000
+	exportBufferSize     = 64 * 1024
+)
+
+var emptyFacetsJSON = json.RawMessage("{}")
 
 // --- delete_logs ---
 
@@ -75,9 +85,42 @@ var exportColumnOrder = []string{
 	"cluster_template", "cluster_percent", "message",
 }
 
+// exportLogRow is the typed export projection matching the 17-key JSON schema
+// produced by getLogsInternal/GetFusedLogs (fields ordered alphabetically to
+// match Go's map[string]any JSON marshaling). Nullable columns use pointer
+// types without omitempty so SQL NULL serializes as JSON null.
+type exportLogRow struct {
+	ClusterCount    *int64          `json:"_cluster_count"`
+	ClusterID       *string         `json:"cluster_id"`
+	ClusterPercent  *float64        `json:"cluster_percent"`
+	ClusterTemplate *string         `json:"cluster_template"`
+	Comment         *string         `json:"comment"`
+	Facets          json.RawMessage `json:"facets"`
+	HasComment      *bool           `json:"has_comment"`
+	ID              int64           `json:"id"`
+	IngestTimestamp *string         `json:"ingest_timestamp"`
+	Level           *string         `json:"level"`
+	LineID          *int64          `json:"line_id"`
+	Message         string          `json:"message"`
+	Processed       *bool           `json:"processed"`
+	RawText         string          `json:"raw_text"`
+	SourceID        *string         `json:"source_id"`
+	Timestamp       *string         `json:"timestamp"`
+	WorkspaceID     *string         `json:"workspace_id"`
+}
+
+// exportRowContext holds preloaded per-export metadata so each streamed row can
+// be hydrated, shifted, and formatted in O(1) memory.
+type exportRowContext struct {
+	workspaceTotal  int64
+	temporalOffsets map[string]int64
+	fusionOffsets   map[string]int64
+}
+
 // ExportLogs implements the export_logs RPC method, mirroring api.py's
 // App.method_export_logs while confining destination paths to the allowed
-// exports directory and preventing symlink/traversal/overwrite abuse.
+// exports directory, preventing symlink/traversal/overwrite abuse, and
+// streaming matching rows directly from DuckDB into buffered CSV/JSON writers.
 func (a *App) ExportLogs(req models.ExportLogsRequest) (any, *models.RPCError) {
 	format := strings.ToLower(strings.TrimSpace(req.Format))
 	if format == "" {
@@ -95,44 +138,149 @@ func (a *App) ExportLogs(req models.ExportLogsRequest) (any, *models.RPCError) {
 		return nil, rpcErr
 	}
 
-	var logs []map[string]any
+	var sourceIDs []string
+	var fusionOffsets map[string]int64
 	if req.FusionID != nil && *req.FusionID != "" {
-		fusedReq := models.GetFusedLogsRequest{
-			WorkspaceID: req.WorkspaceID,
-			FusionID:    *req.FusionID,
-			Offset:      0,
-			Limit:       1000000,
-			Filters:     req.Filters,
-			Query:       req.Query,
-			SortBy:      "id",
-			SortOrder:   "DESC",
-			StartTime:   req.StartTime,
-			EndTime:     req.EndTime,
+		var err error
+		sourceIDs, fusionOffsets, err = a.loadExportFusionConfig(req.WorkspaceID, *req.FusionID)
+		if err != nil {
+			return nil, &models.RPCError{Code: errInternal, Message: err.Error()}
 		}
-		res, rpcErr := a.GetFusedLogs(fusedReq)
-		if rpcErr != nil {
-			return nil, rpcErr
+	}
+
+	whereSQL, params, ok := a.buildLogsWhereClause(req.WorkspaceID, sourceIDs, req.Filters, req.Query, req.StartTime, req.EndTime)
+
+	var rows *sql.Rows
+	var rowCtx exportRowContext
+	if ok {
+		temporalOffsets, err := a.loadTemporalOffsets(req.WorkspaceID)
+		if err != nil {
+			return nil, &models.RPCError{Code: errInternal, Message: err.Error()}
 		}
-		if m, ok := res.(map[string]any); ok {
-			logs, _ = m["logs"].([]map[string]any)
+		workspaceTotal, err := a.queryWorkspaceLogCount(req.WorkspaceID)
+		if err != nil {
+			return nil, &models.RPCError{Code: errInternal, Message: err.Error()}
 		}
-	} else {
-		result := a.getLogsInternal(req.WorkspaceID, 0, 1000000, req.Filters, req.Query, "id", "DESC", nil, req.StartTime, req.EndTime)
-		logs, _ = result["logs"].([]map[string]any)
+		rowCtx = exportRowContext{
+			workspaceTotal:  workspaceTotal,
+			temporalOffsets: temporalOffsets,
+			fusionOffsets:   fusionOffsets,
+		}
+
+		querySQL, queryParams := buildExportLogsQuery(whereSQL, params)
+		rows, err = a.DB.Conn.Query(querySQL, queryParams...)
+		if err != nil {
+			return nil, &models.RPCError{Code: errInternal, Message: err.Error()}
+		}
+		defer rows.Close()
 	}
 
 	var count int
-	var err error
-	if format == "csv" {
-		count, err = writeLogsCSV(canonicalPath, logs, req.Overwrite)
-	} else {
-		count, err = writeLogsJSON(canonicalPath, logs, req.Overwrite)
-	}
+	err := writeExportFileAtomically(canonicalPath, req.Overwrite, func(bw *bufio.Writer) error {
+		var streamErr error
+		if format == "csv" {
+			count, streamErr = a.streamExportCSV(bw, rows, rowCtx)
+		} else {
+			count, streamErr = a.streamExportJSON(bw, rows, rowCtx)
+		}
+		return streamErr
+	})
 	if err != nil {
 		return nil, &models.RPCError{Code: errInternal, Message: err.Error()}
 	}
 
 	return map[string]any{"status": "ok", "count": count}, nil
+}
+
+func (a *App) loadExportFusionConfig(workspaceID, fusionID string) ([]string, map[string]int64, error) {
+	fid := defaultFusionID(fusionID)
+	rows, err := a.DB.Conn.Query(
+		`SELECT source_id, tz_offset FROM fusion_configs WHERE workspace_id = ? AND fusion_id = ? AND enabled = TRUE`,
+		workspaceID, fid,
+	)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+
+	enabledIDs := []string{}
+	tzOffsets := map[string]int64{}
+	for rows.Next() {
+		var id string
+		var tz int64
+		if err := rows.Scan(&id, &tz); err != nil {
+			return nil, nil, err
+		}
+		enabledIDs = append(enabledIDs, id)
+		tzOffsets[id] = tz
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	return enabledIDs, tzOffsets, nil
+}
+
+func (a *App) loadTemporalOffsets(workspaceID string) (map[string]int64, error) {
+	rows, err := a.DB.Conn.Query(
+		`SELECT source_id, offset_seconds FROM temporal_offsets WHERE workspace_id = ?`,
+		workspaceID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	offsets := make(map[string]int64)
+	for rows.Next() {
+		var src string
+		var off int64
+		if err := rows.Scan(&src, &off); err != nil {
+			return nil, err
+		}
+		offsets[src] = off
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return offsets, nil
+}
+
+func (a *App) queryWorkspaceLogCount(workspaceID string) (int64, error) {
+	var total int64
+	if err := a.DB.Conn.QueryRow(`SELECT count(*) FROM logs WHERE workspace_id = ?`, workspaceID).Scan(&total); err != nil {
+		return 0, err
+	}
+	return total, nil
+}
+
+func buildExportLogsQuery(whereSQL string, params []any) (string, []any) {
+	querySQL := fmt.Sprintf(`
+		SELECT
+			l.id,
+			l.workspace_id,
+			l.source_id,
+			l.line_id,
+			l.raw_text,
+			l.timestamp,
+			l.ingest_timestamp,
+			l.level,
+			l.cluster_id,
+			l.has_comment,
+			l.comment,
+			CAST(l.facets AS VARCHAR) AS facets,
+			l.processed,
+			c.count AS _cluster_count,
+			c.template AS cluster_template
+		FROM logs l
+		LEFT JOIN clusters c ON l.workspace_id = c.workspace_id AND l.cluster_id = c.cluster_id
+		WHERE %s
+		ORDER BY l.id DESC
+		LIMIT ?`, whereSQL)
+
+	queryParams := make([]any, 0, len(params)+1)
+	queryParams = append(queryParams, params...)
+	queryParams = append(queryParams, exportRowLimit)
+	return querySQL, queryParams
 }
 
 // validateExportPath canonicalizes and confines rawPath to the configured
@@ -284,10 +432,11 @@ func isPathWithinDir(root, target string) bool {
 	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }
 
-// writeExportFileAtomically writes exported content to a temporary file in the
-// validated parent directory and commits it to canonicalPath without following
-// symlinks or silently truncating existing files unless overwrite is true.
-func writeExportFileAtomically(canonicalPath string, overwrite bool, writeFn func(f *os.File) error) error {
+// writeExportFileAtomically writes exported content through a 64 KiB buffered
+// writer to a temporary file in the validated parent directory and commits it
+// to canonicalPath without following symlinks or silently truncating existing
+// files unless overwrite is true.
+func writeExportFileAtomically(canonicalPath string, overwrite bool, writeFn func(bw *bufio.Writer) error) error {
 	parentDir := filepath.Dir(canonicalPath)
 	tmpFile, err := os.CreateTemp(parentDir, ".loglens-export-*.tmp")
 	if err != nil {
@@ -301,7 +450,12 @@ func writeExportFileAtomically(canonicalPath string, overwrite bool, writeFn fun
 		}
 	}()
 
-	if err := writeFn(tmpFile); err != nil {
+	bw := bufio.NewWriterSize(tmpFile, exportBufferSize)
+	if err := writeFn(bw); err != nil {
+		_ = tmpFile.Close()
+		return err
+	}
+	if err := bw.Flush(); err != nil {
 		_ = tmpFile.Close()
 		return err
 	}
@@ -336,79 +490,303 @@ func writeExportFileAtomically(canonicalPath string, overwrite bool, writeFn fun
 	return nil
 }
 
-// writeLogsCSV mirrors api.py's export_logs write_to_file CSV branch.
-func writeLogsCSV(path string, logs []map[string]any, overwrite bool) (int, error) {
-	err := writeExportFileAtomically(path, overwrite, func(f *os.File) error {
-		if len(logs) == 0 {
-			return nil
-		}
-
-		var header []string
-		for _, col := range exportColumnOrder {
-			if _, ok := logs[0][col]; ok {
-				header = append(header, col)
-			}
-		}
-
-		w := csv.NewWriter(f)
-		w.UseCRLF = true
-		if err := w.Write(header); err != nil {
-			return err
-		}
-		for _, row := range logs {
-			rec := make([]string, len(header))
-			for i, col := range header {
-				rec[i] = csvFieldValue(row[col])
-			}
-			if err := w.Write(rec); err != nil {
-				return err
-			}
-		}
-		w.Flush()
-		return w.Error()
-	})
-	if err != nil {
-		return 0, err
-	}
-	return len(logs), nil
+// exportRowScanner holds reusable sql.Null* scan targets and scratch buffers
+// for O(1) streaming without per-row heap allocations for nullable fields.
+type exportRowScanner struct {
+	id              int64
+	workspaceID     sql.NullString
+	sourceID        sql.NullString
+	lineID          sql.NullInt64
+	rawText         sql.NullString
+	timestamp       sql.NullString
+	ingestTimestamp sql.NullString
+	level           sql.NullString
+	clusterID       sql.NullString
+	hasComment      sql.NullBool
+	comment         sql.NullString
+	facets          sql.NullString
+	processed       sql.NullBool
+	clusterCount    sql.NullInt64
+	clusterTemplate sql.NullString
+	clusterPercent  float64
+	shiftedTS       string
+	facetsBuf       []byte
 }
 
-// csvFieldValue formats one cell, mirroring the effective behavior of
-// Python's csv module writing a raw value.
-func csvFieldValue(v any) string {
-	switch t := v.(type) {
-	case nil:
+func (s *exportRowScanner) scanRow(a *App, rows *sql.Rows, ctx exportRowContext) (exportLogRow, error) {
+	if err := rows.Scan(
+		&s.id,
+		&s.workspaceID,
+		&s.sourceID,
+		&s.lineID,
+		&s.rawText,
+		&s.timestamp,
+		&s.ingestTimestamp,
+		&s.level,
+		&s.clusterID,
+		&s.hasComment,
+		&s.comment,
+		&s.facets,
+		&s.processed,
+		&s.clusterCount,
+		&s.clusterTemplate,
+	); err != nil {
+		return exportLogRow{}, err
+	}
+
+	row := exportLogRow{
+		ID:     s.id,
+		Facets: s.normalizeFacets(),
+	}
+	if s.workspaceID.Valid {
+		row.WorkspaceID = &s.workspaceID.String
+	}
+	if s.sourceID.Valid {
+		row.SourceID = &s.sourceID.String
+	}
+	if s.lineID.Valid {
+		row.LineID = &s.lineID.Int64
+	}
+	if s.timestamp.Valid {
+		row.Timestamp = &s.timestamp.String
+	}
+	if s.ingestTimestamp.Valid {
+		row.IngestTimestamp = &s.ingestTimestamp.String
+	}
+	if s.level.Valid {
+		row.Level = &s.level.String
+	}
+	if s.clusterID.Valid {
+		row.ClusterID = &s.clusterID.String
+	}
+	if s.hasComment.Valid {
+		row.HasComment = &s.hasComment.Bool
+	}
+	if s.comment.Valid {
+		row.Comment = &s.comment.String
+	}
+	if s.processed.Valid {
+		row.Processed = &s.processed.Bool
+	}
+	if s.clusterCount.Valid {
+		row.ClusterCount = &s.clusterCount.Int64
+		if ctx.workspaceTotal > 0 {
+			s.clusterPercent = float64(s.clusterCount.Int64) * 100.0 / float64(ctx.workspaceTotal)
+			row.ClusterPercent = &s.clusterPercent
+		}
+	}
+	if s.clusterTemplate.Valid {
+		row.ClusterTemplate = &s.clusterTemplate.String
+	}
+
+	// Fast-path hydration (mirrors hydrateLog in handlers_query.go).
+	if s.rawText.Valid && s.rawText.String != "" {
+		row.RawText = s.rawText.String
+		row.Message = s.rawText.String
+	} else if s.sourceID.Valid && s.sourceID.String != "" && s.lineID.Valid {
+		if content, err := a.FastPath.GetLine(s.sourceID.String, s.lineID.Int64); err == nil {
+			row.RawText = content
+			row.Message = content
+		} else {
+			row.RawText = "<Missing log content>"
+			row.Message = "<Missing log content>"
+		}
+	}
+
+	// Apply temporal offsets, then fusion timezone offsets (matching
+	// getLogsInternal -> applyTemporalOffsets followed by GetFusedLogs).
+	if row.SourceID != nil && row.Timestamp != nil && *row.Timestamp != "" {
+		if len(ctx.temporalOffsets) > 0 {
+			if shift := ctx.temporalOffsets[*row.SourceID]; shift != 0 {
+				if shifted, ok := shiftTimestamp(*row.Timestamp, shift); ok {
+					s.shiftedTS = shifted
+					row.Timestamp = &s.shiftedTS
+				}
+			}
+		}
+		if len(ctx.fusionOffsets) > 0 {
+			if offset := ctx.fusionOffsets[*row.SourceID]; offset != 0 {
+				if shifted, ok := shiftFusionTimestamp(*row.Timestamp, offset); ok {
+					s.shiftedTS = shifted
+					row.Timestamp = &s.shiftedTS
+				}
+			}
+		}
+	}
+
+	return row, nil
+}
+
+func (s *exportRowScanner) normalizeFacets() json.RawMessage {
+	if !s.facets.Valid {
+		return emptyFacetsJSON
+	}
+	trimmed := strings.TrimSpace(s.facets.String)
+	if trimmed == "" || trimmed[0] != '{' {
+		return emptyFacetsJSON
+	}
+	s.facetsBuf = append(s.facetsBuf[:0], trimmed...)
+	if !json.Valid(s.facetsBuf) {
+		return emptyFacetsJSON
+	}
+	return s.facetsBuf
+}
+
+func normalizeExportFacets(raw sql.NullString) json.RawMessage {
+	s := exportRowScanner{facets: raw}
+	return s.normalizeFacets()
+}
+
+func formatCSVString(p *string) string {
+	if p == nil {
 		return ""
-	case string:
-		return t
-	case bool:
-		if t {
-			return "True"
-		}
-		return "False"
-	case map[string]any:
-		b, _ := json.Marshal(t)
-		return string(b)
-	default:
-		return fmt.Sprintf("%v", t)
 	}
+	return *p
 }
 
-// writeLogsJSON mirrors api.py's export_logs JSON branch.
-func writeLogsJSON(path string, logs []map[string]any, overwrite bool) (int, error) {
-	if logs == nil {
-		logs = []map[string]any{}
+func formatCSVInt64(p *int64) string {
+	if p == nil {
+		return ""
 	}
-	b, err := json.MarshalIndent(logs, "", "  ")
-	if err != nil {
+	return strconv.FormatInt(*p, 10)
+}
+
+func formatCSVFloat64(p *float64) string {
+	if p == nil {
+		return ""
+	}
+	return strconv.FormatFloat(*p, 'g', -1, 64)
+}
+
+func formatCSVBool(p *bool) string {
+	if p == nil {
+		return ""
+	}
+	if *p {
+		return "True"
+	}
+	return "False"
+}
+
+// streamExportCSV streams rows directly into a CRLF CSV writer, writing the
+// header on the first row (leaving empty exports at 0 bytes) and reusing a
+// single record slice across all rows.
+func (a *App) streamExportCSV(bw *bufio.Writer, rows *sql.Rows, ctx exportRowContext) (int, error) {
+	if rows == nil {
+		return 0, nil
+	}
+
+	cw := csv.NewWriter(bw)
+	cw.UseCRLF = true
+
+	var scanner exportRowScanner
+	rec := make([]string, len(exportColumnOrder))
+	count := 0
+
+	for rows.Next() {
+		row, err := scanner.scanRow(a, rows, ctx)
+		if err != nil {
+			return 0, err
+		}
+		if count == 0 {
+			if err := cw.Write(exportColumnOrder); err != nil {
+				return 0, err
+			}
+		}
+
+		rec[0] = strconv.FormatInt(row.ID, 10)
+		rec[1] = formatCSVString(row.WorkspaceID)
+		rec[2] = formatCSVString(row.SourceID)
+		rec[3] = formatCSVInt64(row.LineID)
+		rec[4] = row.RawText
+		rec[5] = formatCSVString(row.Timestamp)
+		rec[6] = formatCSVString(row.IngestTimestamp)
+		rec[7] = formatCSVString(row.Level)
+		rec[8] = formatCSVString(row.ClusterID)
+		rec[9] = formatCSVBool(row.HasComment)
+		rec[10] = formatCSVString(row.Comment)
+		rec[11] = string(row.Facets)
+		rec[12] = formatCSVBool(row.Processed)
+		rec[13] = formatCSVString(row.ClusterTemplate)
+		rec[14] = formatCSVFloat64(row.ClusterPercent)
+		rec[15] = row.Message
+
+		if err := cw.Write(rec); err != nil {
+			return 0, err
+		}
+		count++
+	}
+	if err := rows.Err(); err != nil {
 		return 0, err
 	}
-	err = writeExportFileAtomically(path, overwrite, func(f *os.File) error {
-		_, writeErr := f.Write(b)
-		return writeErr
-	})
-	if err != nil {
+	if count > 0 {
+		cw.Flush()
+		if err := cw.Error(); err != nil {
+			return 0, err
+		}
+	}
+	return count, nil
+}
+
+// streamExportJSON streams rows directly as a two-space-indented JSON array
+// matching json.MarshalIndent([]exportLogRow, "", "  ") without buffering the
+// full result set in memory.
+func (a *App) streamExportJSON(bw *bufio.Writer, rows *sql.Rows, ctx exportRowContext) (int, error) {
+	if rows == nil {
+		if _, err := bw.WriteString("[]"); err != nil {
+			return 0, err
+		}
+		return 0, nil
+	}
+
+	var scanner exportRowScanner
+	var rawBuf, indentedBuf bytes.Buffer
+	enc := json.NewEncoder(&rawBuf)
+	count := 0
+
+	for rows.Next() {
+		row, err := scanner.scanRow(a, rows, ctx)
+		if err != nil {
+			return 0, err
+		}
+
+		rawBuf.Reset()
+		if err := enc.Encode(&row); err != nil {
+			return 0, err
+		}
+		rawBytes := bytes.TrimSuffix(rawBuf.Bytes(), []byte{'\n'})
+
+		indentedBuf.Reset()
+		if err := json.Indent(&indentedBuf, rawBytes, "  ", "  "); err != nil {
+			return 0, err
+		}
+
+		if count == 0 {
+			if _, err := bw.WriteString("[\n  "); err != nil {
+				return 0, err
+			}
+		} else {
+			if _, err := bw.WriteString(",\n  "); err != nil {
+				return 0, err
+			}
+		}
+		if _, err := bw.Write(indentedBuf.Bytes()); err != nil {
+			return 0, err
+		}
+		count++
+	}
+	if err := rows.Err(); err != nil {
 		return 0, err
 	}
-	return len(logs), nil
+
+	if count == 0 {
+		if _, err := bw.WriteString("[]"); err != nil {
+			return 0, err
+		}
+	} else {
+		if _, err := bw.WriteString("\n]"); err != nil {
+			return 0, err
+		}
+	}
+	return count, nil
 }
