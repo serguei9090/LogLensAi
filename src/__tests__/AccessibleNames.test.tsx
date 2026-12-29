@@ -237,7 +237,7 @@ describe("Accessible names across all 15 audited components", () => {
         onStopStream={vi.fn()}
       />,
     );
-    expect(screen.getByRole("textbox", { name: "AI Studio prompt" })).toBeDefined();
+    expect(screen.getByRole("combobox", { name: "AI Studio prompt" })).toBeDefined();
     expect(screen.getByRole("button", { name: "Remove api.log" })).toBeDefined();
     unmountStudio();
 

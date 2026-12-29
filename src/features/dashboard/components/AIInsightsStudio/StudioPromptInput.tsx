@@ -5,9 +5,13 @@ import { Textarea } from "@/components/ui/textarea";
 import { ModelDropdownMenu } from "@/features/investigation/ai-sidebar/components/ModelDropdownMenu";
 import type { Workspace } from "@/store/workspaceStore";
 import { AtSign, FileText, Lightbulb, LightbulbOff, Send, Slash, Square, X } from "lucide-react";
-import { type KeyboardEvent, useRef, useState } from "react";
-import { type AtMentionItem, AtMentionMenu } from "./AtMentionMenu";
-import { type SkillCommandItem, SlashCommandMenu } from "./SlashCommandMenu";
+import { type KeyboardEvent, useId, useMemo, useRef, useState } from "react";
+import { type AtMentionItem, AtMentionMenu, getFilteredAtMentionItems } from "./AtMentionMenu";
+import {
+  type SkillCommandItem,
+  SlashCommandMenu,
+  getFilteredSlashCommands,
+} from "./SlashCommandMenu";
 
 export interface TargetCatalogScope {
   id: string;
@@ -77,6 +81,34 @@ export function StudioPromptInput({
   const [slashSelectedIndex, setSlashSelectedIndex] = useState(0);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const idPrefix = useId();
+  const atListboxId = `${idPrefix}-at-listbox`;
+  const slashListboxId = `${idPrefix}-slash-listbox`;
+
+  const atItems = useMemo(
+    () => (isAtMenuOpen ? getFilteredAtMentionItems(atQuery, workspaces, currentWorkspaceId) : []),
+    [isAtMenuOpen, atQuery, workspaces, currentWorkspaceId],
+  );
+  const slashItems = useMemo(
+    () => (isSlashMenuOpen ? getFilteredSlashCommands(slashQuery) : []),
+    [isSlashMenuOpen, slashQuery],
+  );
+
+  const boundedAtIndex = atItems.length > 0 ? Math.min(atSelectedIndex, atItems.length - 1) : -1;
+  const boundedSlashIndex =
+    slashItems.length > 0 ? Math.min(slashSelectedIndex, slashItems.length - 1) : -1;
+
+  const getAtOptionId = (index: number) => `${atListboxId}-option-${index}`;
+  const getSlashOptionId = (index: number) => `${slashListboxId}-option-${index}`;
+
+  const activeListboxId = isAtMenuOpen ? atListboxId : isSlashMenuOpen ? slashListboxId : undefined;
+
+  let activeDescendantId: string | undefined;
+  if (isAtMenuOpen && boundedAtIndex >= 0) {
+    activeDescendantId = getAtOptionId(boundedAtIndex);
+  } else if (isSlashMenuOpen && boundedSlashIndex >= 0) {
+    activeDescendantId = getSlashOptionId(boundedSlashIndex);
+  }
 
   // Watch for @ (mention scopes) and / (skills / blueprints)
   const handleInputChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
@@ -211,12 +243,16 @@ export function StudioPromptInput({
     if (isAtMenuOpen) {
       if (e.key === "ArrowDown") {
         e.preventDefault();
-        setAtSelectedIndex((prev) => prev + 1);
+        if (atItems.length > 0) {
+          setAtSelectedIndex((prev) => (prev + 1) % atItems.length);
+        }
         return;
       }
       if (e.key === "ArrowUp") {
         e.preventDefault();
-        setAtSelectedIndex((prev) => Math.max(0, prev - 1));
+        if (atItems.length > 0) {
+          setAtSelectedIndex((prev) => (prev - 1 + atItems.length) % atItems.length);
+        }
         return;
       }
       if (e.key === "Escape") {
@@ -226,11 +262,8 @@ export function StudioPromptInput({
       }
       if (e.key === "Enter" || e.key === "Tab") {
         e.preventDefault();
-        const menuEl = document.querySelector(
-          ".custom-scrollbar button",
-        ) as HTMLButtonElement | null;
-        if (menuEl) {
-          menuEl.click();
+        if (boundedAtIndex >= 0 && atItems[boundedAtIndex]) {
+          handleSelectAtItem(atItems[boundedAtIndex]);
         }
         return;
       }
@@ -239,12 +272,16 @@ export function StudioPromptInput({
     if (isSlashMenuOpen) {
       if (e.key === "ArrowDown") {
         e.preventDefault();
-        setSlashSelectedIndex((prev) => prev + 1);
+        if (slashItems.length > 0) {
+          setSlashSelectedIndex((prev) => (prev + 1) % slashItems.length);
+        }
         return;
       }
       if (e.key === "ArrowUp") {
         e.preventDefault();
-        setSlashSelectedIndex((prev) => Math.max(0, prev - 1));
+        if (slashItems.length > 0) {
+          setSlashSelectedIndex((prev) => (prev - 1 + slashItems.length) % slashItems.length);
+        }
         return;
       }
       if (e.key === "Escape") {
@@ -254,11 +291,8 @@ export function StudioPromptInput({
       }
       if (e.key === "Enter" || e.key === "Tab") {
         e.preventDefault();
-        const menuEl = document.querySelector(
-          ".custom-scrollbar button",
-        ) as HTMLButtonElement | null;
-        if (menuEl) {
-          menuEl.click();
+        if (boundedSlashIndex >= 0 && slashItems[boundedSlashIndex]) {
+          handleSelectSlashItem(slashItems[boundedSlashIndex]);
         }
         return;
       }
@@ -277,11 +311,13 @@ export function StudioPromptInput({
           {/* Autocomplete @ Mentions Menu (Catalogs & Workspaces) */}
           {isAtMenuOpen && (
             <AtMentionMenu
+              listboxId={atListboxId}
               query={atQuery}
-              selectedIndex={atSelectedIndex}
-              workspaces={workspaces}
-              currentWorkspaceId={currentWorkspaceId}
+              items={atItems}
+              selectedIndex={boundedAtIndex}
+              getOptionId={getAtOptionId}
               onSelect={handleSelectAtItem}
+              onHighlight={setAtSelectedIndex}
               onClose={() => setIsAtMenuOpen(false)}
             />
           )}
@@ -289,9 +325,12 @@ export function StudioPromptInput({
           {/* Autocomplete / Slash Skills Menu (A2UI Blueprints) */}
           {isSlashMenuOpen && (
             <SlashCommandMenu
-              query={slashQuery}
-              selectedIndex={slashSelectedIndex}
+              listboxId={slashListboxId}
+              items={slashItems}
+              selectedIndex={boundedSlashIndex}
+              getOptionId={getSlashOptionId}
               onSelect={handleSelectSlashItem}
+              onHighlight={setSlashSelectedIndex}
               onClose={() => setIsSlashMenuOpen(false)}
             />
           )}
@@ -340,6 +379,11 @@ export function StudioPromptInput({
 
           <Textarea
             ref={textareaRef}
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={isAtMenuOpen || isSlashMenuOpen}
+            aria-controls={activeListboxId}
+            aria-activedescendant={activeDescendantId}
             aria-label="AI Studio prompt"
             value={input}
             onChange={handleInputChange}

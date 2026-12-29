@@ -1,5 +1,6 @@
 import { type TimeRange, TimeRangePicker } from "@/components/common";
 import { Button } from "@/components/ui/button";
+import { FormField } from "@/components/ui/form-field";
 import {
   Select,
   SelectContent,
@@ -56,38 +57,57 @@ export function DashboardFilters({
           Context:
         </span>
 
-        <Select value={selectedWorkspaceId} onValueChange={(val) => val && onWorkspaceChange(val)}>
-          <SelectTrigger className="w-[180px] h-8 text-xs bg-bg-base/40 border-white/5 hover:border-white/10 transition-all font-medium">
-            <SelectValue placeholder="Select Workspace">{selectedWorkspace?.name}</SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            {workspaces.map((w) => (
-              <SelectItem key={w.id} value={w.id}>
-                {w.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <FormField label="Workspace" hideLabel>
+          {({ id }) => (
+            <Select
+              value={selectedWorkspaceId}
+              onValueChange={(val) => val && onWorkspaceChange(val)}
+            >
+              <SelectTrigger
+                id={id}
+                aria-label="Workspace"
+                className="w-[180px] h-8 text-xs bg-bg-base/40 border-white/5 hover:border-white/10 transition-all font-medium"
+              >
+                <SelectValue placeholder="Select Workspace">{selectedWorkspace?.name}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {workspaces.map((w) => (
+                  <SelectItem key={w.id} value={w.id}>
+                    {w.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+        </FormField>
 
-        <Select
-          value={selectedSourceId}
-          onValueChange={(val) => val && onSourceChange(val)}
-          disabled={selectedWorkspaceId === "all"}
-        >
-          <SelectTrigger className="w-[180px] h-8 text-xs bg-bg-base/40 border-white/5 hover:border-white/10 transition-all font-medium">
-            <SelectValue placeholder="Log Source">
-              {selectedSourceId === "all" ? "Entire Workspace" : selectedSource?.name}
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">Entire Workspace</SelectItem>
-            {sources.map((s) => (
-              <SelectItem key={s.id} value={s.id}>
-                {s.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <FormField label="Log Source" hideLabel>
+          {({ id }) => (
+            <Select
+              value={selectedSourceId}
+              onValueChange={(val) => val && onSourceChange(val)}
+              disabled={selectedWorkspaceId === "all"}
+            >
+              <SelectTrigger
+                id={id}
+                aria-label="Log Source"
+                className="w-[180px] h-8 text-xs bg-bg-base/40 border-white/5 hover:border-white/10 transition-all font-medium"
+              >
+                <SelectValue placeholder="Log Source">
+                  {selectedSourceId === "all" ? "Entire Workspace" : selectedSource?.name}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Entire Workspace</SelectItem>
+                {sources.map((s) => (
+                  <SelectItem key={s.id} value={s.id}>
+                    {s.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+        </FormField>
       </div>
 
       <div className="h-4 w-px bg-border/50 mx-1" />

@@ -1,7 +1,10 @@
 import { IconButton } from "@/components/common";
 import { Button } from "@/components/ui/button";
+import { FormField } from "@/components/ui/form-field";
+import { Textarea } from "@/components/ui/textarea";
 import type { LogEntry } from "@/types/log";
 import { StickyNote, X } from "lucide-react";
+import { useEffect, useRef } from "react";
 import { toast } from "sonner";
 
 interface AnnotationDrawerProps {
@@ -23,6 +26,13 @@ export function AnnotationDrawer({
 }: AnnotationDrawerProps) {
   const currentLog = logs.find((l) => l.id === expandedRow);
   const lineDisplay = (currentLog?.line_id ?? -1) + 1 || expandedRow;
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    if (expandedRow !== null) {
+      textareaRef.current?.focus();
+    }
+  }, [expandedRow]);
 
   return (
     <div
@@ -76,14 +86,23 @@ export function AnnotationDrawer({
       </div>
 
       <div className="relative group max-w-4xl mx-auto">
-        <div className="absolute -inset-1 bg-gradient-to-r from-primary/10 via-transparent to-primary/10 rounded-2xl blur-lg opacity-20 group-hover:opacity-40 transition-opacity duration-1000" />
-        <textarea
+        <div className="absolute -inset-1 bg-gradient-to-r from-primary/10 via-transparent to-primary/10 rounded-2xl blur-lg opacity-20 group-hover:opacity-40 transition-opacity duration-1000 pointer-events-none" />
+        <FormField
           id={`note-editor-${expandedRow}`}
-          className="relative w-full h-[180px] text-sm font-sans leading-relaxed text-text-primary bg-bg-base/60 p-6 rounded-2xl border border-white/10 focus-ring transition-all resize-none placeholder:text-text-muted scrollbar-thin"
-          placeholder="Add investigation details, identified causes, or diagnostic insights for this log entry..."
-          value={commentText}
-          onChange={(e) => setCommentText(e.target.value)}
-        />
+          label={`Investigation note for line ${lineDisplay}`}
+          hideLabel
+        >
+          {({ id }) => (
+            <Textarea
+              ref={textareaRef}
+              id={id}
+              className="relative w-full h-[180px] text-sm font-sans leading-relaxed text-text-primary bg-bg-base/60 p-6 rounded-2xl border border-white/10 focus-ring transition-all resize-none placeholder:text-text-muted scrollbar-thin"
+              placeholder="Add investigation details, identified causes, or diagnostic insights for this log entry..."
+              value={commentText}
+              onChange={(e) => setCommentText(e.target.value)}
+            />
+          )}
+        </FormField>
       </div>
     </div>
   );
