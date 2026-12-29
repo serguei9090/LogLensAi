@@ -498,3 +498,290 @@ func BenchmarkExtractorExtract(b *testing.B) {
 		}
 	})
 }
+
+var (
+	benchISOLine     = "2026-06-02T13:59:46.123 INFO request completed user=4219 latency_ms=24"
+	benchTSStringOut string
+	benchTSFoundOut  bool
+)
+
+func BenchmarkAutoDetectISO(b *testing.B) {
+	b.ReportAllocs()
+	for b.Loop() {
+		benchTSStringOut, benchTSFoundOut = autoDetectTimestamp(benchISOLine, 0)
+	}
+}
+
+func BenchmarkExtractorExtractAutoDetect(b *testing.B) {
+	b.Run("Extract", func(b *testing.B) {
+		ext := NewExtractor(nil, nil, 0)
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			benchSink = ext.Extract(benchISOLine)
+		}
+	})
+	b.Run("ExtractWithIngestTimestamp", func(b *testing.B) {
+		ext := NewExtractor(nil, nil, 0)
+		const ingestTS = "2026-06-02 14:00:00"
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			benchSink = ext.ExtractWithIngestTimestamp(benchISOLine, ingestTS)
+		}
+	})
+}
+
+func TestAutoDetectTimestamp_TableDriven(t *testing.T) {
+	currentYear := strings.Split(ExtractLogMetadata("Jun  1 12:34:56 INFO x", nil, nil, 0).Timestamp, "-")[0]
+
+	cases := []struct {
+		name      string
+		line      string
+		tzOffset  float64
+		wantTS    string
+		wantFound bool
+	}{
+		{
+			name:      "ISO space at offset 0",
+			line:      "2026-06-02 13:59:46 INFO started",
+			wantTS:    "2026-06-02 13:59:46.000",
+			wantFound: true,
+		},
+		{
+			name:      "ISO T at offset 0",
+			line:      "2026-06-02T13:59:46 INFO started",
+			wantTS:    "2026-06-02 13:59:46.000",
+			wantFound: true,
+		},
+		{
+			name:      "ISO at exact end of line",
+			line:      "2026-06-02T13:59:46",
+			wantTS:    "2026-06-02 13:59:46.000",
+			wantFound: true,
+		},
+		{
+			name:      "ISO dot millis",
+			line:      "2026-06-02T13:59:46.123 INFO started",
+			wantTS:    "2026-06-02 13:59:46.123",
+			wantFound: true,
+		},
+		{
+			name:      "ISO comma millis",
+			line:      "2026-06-02 13:59:46,456 WARN slow query",
+			wantTS:    "2026-06-02 13:59:46.456",
+			wantFound: true,
+		},
+		{
+			name:      "ISO 1-digit fraction",
+			line:      "2026-06-02 13:59:46.5 INFO half second",
+			wantTS:    "2026-06-02 13:59:46.500",
+			wantFound: true,
+		},
+		{
+			name:      "ISO 6-digit micros truncated to millis",
+			line:      "2026-06-02 13:59:46.123456 INFO micros",
+			wantTS:    "2026-06-02 13:59:46.123",
+			wantFound: true,
+		},
+		{
+			name:      "ISO >6-digit nanos drops fraction matching regex boundary",
+			line:      "2026-06-02 13:59:46.123456789 INFO nanos",
+			wantTS:    "2026-06-02 13:59:46.000",
+			wantFound: true,
+		},
+		{
+			name:      "ISO trailing Z drops fraction",
+			line:      "2026-06-02T13:59:46.123Z INFO utc",
+			wantTS:    "2026-06-02 13:59:46.000",
+			wantFound: true,
+		},
+		{
+			name:      "ISO numeric timezone offset keeps fraction",
+			line:      "2026-06-02T13:59:46.789+02:00 INFO offset",
+			wantTS:    "2026-06-02 13:59:46.789",
+			wantFound: true,
+		},
+		{
+			name:      "ISO negative numeric timezone offset keeps fraction",
+			line:      "2026-06-02T13:59:46,050-05:00 INFO offset",
+			wantTS:    "2026-06-02 13:59:46.050",
+			wantFound: true,
+		},
+		{
+			name:      "ISO with tzOffsetHours shift across midnight",
+			line:      "2026-06-02T23:30:00.250 INFO rollover",
+			tzOffset:  2.0,
+			wantTS:    "2026-06-03 01:30:00.250",
+			wantFound: true,
+		},
+		{
+			name:      "ISO with negative fractional tzOffsetHours",
+			line:      "2026-06-02 01:00:00.100 INFO shift back",
+			tzOffset:  -1.5,
+			wantTS:    "2026-06-01 23:30:00.100",
+			wantFound: true,
+		},
+		{
+			name:      "ISO embedded after prefix",
+			line:      "[worker-1] 2026-06-02T13:59:46.321 INFO embedded",
+			wantTS:    "2026-06-02 13:59:46.321",
+			wantFound: true,
+		},
+		{
+			name:      "ISO trailing word character does not match at offset 0",
+			line:      "2026-06-02T13:59:46abc INFO not-a-boundary",
+			wantTS:    "",
+			wantFound: false,
+		},
+		{
+			name:      "ISO trailing Z followed by word character does not match",
+			line:      "2026-06-02T13:59:46Zfoo INFO not-a-boundary",
+			wantTS:    "",
+			wantFound: false,
+		},
+		{
+			name:      "Apache CLF with timezone",
+			line:      apacheLine200,
+			wantTS:    "2015-05-17 10:05:03.000",
+			wantFound: true,
+		},
+		{
+			name:      "Syslog double-space single-digit day",
+			line:      "Jun  1 12:34:56 myhost sshd[123]: ERROR auth failure",
+			wantTS:    currentYear + "-06-01 12:34:56.000",
+			wantFound: true,
+		},
+		{
+			name:      "Syslog two-digit day",
+			line:      "Dec 15 08:09:10 myhost kernel: INFO boot",
+			wantTS:    currentYear + "-12-15 08:09:10.000",
+			wantFound: true,
+		},
+		{
+			name:      "European DD/MM/YYYY",
+			line:      "25/12/2024 08:30:00 INFO christmas",
+			wantTS:    "2024-12-25 08:30:00.000",
+			wantFound: true,
+		},
+		{
+			name:      "US MM/DD/YYYY when day exceeds 12",
+			line:      "12/25/2024 08:30:00 INFO us format",
+			wantTS:    "2024-12-25 08:30:00.000",
+			wantFound: true,
+		},
+		{
+			name:      "Alternate ISO YYYY/MM/DD",
+			line:      "2024/12/25 08:30:00 INFO alt iso",
+			wantTS:    "2024-12-25 08:30:00.000",
+			wantFound: true,
+		},
+		{
+			name:      "Valid leap day",
+			line:      "2024-02-29 12:00:00 INFO leap year",
+			wantTS:    "2024-02-29 12:00:00.000",
+			wantFound: true,
+		},
+		{
+			name:      "Invalid non-leap Feb 29",
+			line:      "2023-02-29 12:00:00 INFO not leap",
+			wantTS:    "",
+			wantFound: false,
+		},
+		{
+			name:      "Invalid Feb 30",
+			line:      "2024-02-30 12:00:00 INFO invalid day",
+			wantTS:    "",
+			wantFound: false,
+		},
+		{
+			name:      "Invalid month 13",
+			line:      "2024-13-01 12:00:00 INFO invalid month",
+			wantTS:    "",
+			wantFound: false,
+		},
+		{
+			name:      "Invalid hour 25",
+			line:      "2024-01-01 25:00:00 INFO invalid hour",
+			wantTS:    "",
+			wantFound: false,
+		},
+		{
+			name:      "Invalid ISO at offset 0 falls back to later pattern",
+			line:      "2024-02-30 12:00:00 fallback 25/12/2024 08:30:00 INFO recovered",
+			wantTS:    "2024-12-25 08:30:00.000",
+			wantFound: true,
+		},
+		{
+			name:      "No timestamp at all",
+			line:      "plain log message without any date or time",
+			wantTS:    "",
+			wantFound: false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			gotTS, gotFound := autoDetectTimestamp(tc.line, tc.tzOffset)
+			if gotFound != tc.wantFound || gotTS != tc.wantTS {
+				t.Fatalf("autoDetectTimestamp(%q, %v) = (%q, %v), want (%q, %v)",
+					tc.line, tc.tzOffset, gotTS, gotFound, tc.wantTS, tc.wantFound)
+			}
+
+			// Verify exact parity with the regex loop without the ISO prefix fast path.
+			bestStart := len(tc.line)
+			var refTS string
+			refFound := false
+			for _, p := range autoTimestampPatterns {
+				loc := p.re.FindStringSubmatchIndex(tc.line)
+				if loc == nil || loc[0] >= bestStart {
+					continue
+				}
+				if ts, ok := parseTimestamp(tc.line[loc[2]:loc[3]], p.cf, tc.tzOffset); ok {
+					bestStart = loc[0]
+					refTS = ts
+					refFound = true
+				}
+			}
+			if gotFound != refFound || gotTS != refTS {
+				t.Fatalf("fast-path mismatch vs regex loop: got (%q, %v), regex loop gave (%q, %v)",
+					gotTS, gotFound, refTS, refFound)
+			}
+		})
+	}
+}
+
+func TestExtractor_ExtractWithIngestTimestamp(t *testing.T) {
+	ext := NewExtractor([]Rule{{Name: "user", Regex: `user=(\d+)`}}, nil, 0)
+	line := "2026-06-02T13:59:46.123 WARN login failed user=42"
+
+	got := ext.ExtractWithIngestTimestamp(line, "2026-06-02 14:00:00")
+	if got.IngestTimestamp != "2026-06-02 14:00:00" {
+		t.Fatalf("IngestTimestamp = %q, want 2026-06-02 14:00:00", got.IngestTimestamp)
+	}
+	if got.Timestamp != "2026-06-02 13:59:46.123" {
+		t.Fatalf("Timestamp = %q, want 2026-06-02 13:59:46.123", got.Timestamp)
+	}
+	if got.Level != "WARN" {
+		t.Fatalf("Level = %q, want WARN", got.Level)
+	}
+	if got.Facets["user"] != "42" {
+		t.Fatalf("Facets = %v, want user=42", got.Facets)
+	}
+
+	// Empty ingestTS is preserved without calling time.Now().
+	empty := ext.ExtractWithIngestTimestamp(line, "")
+	if empty.IngestTimestamp != "" {
+		t.Fatalf("IngestTimestamp = %q, want empty", empty.IngestTimestamp)
+	}
+	if empty.Timestamp != got.Timestamp || empty.Level != got.Level || empty.Message != got.Message || !reflect.DeepEqual(empty.Facets, got.Facets) {
+		t.Fatalf("ExtractWithIngestTimestamp(\"\" ) diverged: got %+v, want %+v", empty, got)
+	}
+
+	// Nil receiver falls back to defaultExtractor.
+	var nilExt *Extractor
+	nilGot := nilExt.ExtractWithIngestTimestamp(apacheLine404, "2026-06-02 14:00:00")
+	if nilGot.Level != "WARN" || nilGot.Facets["http_method"] != "GET" || nilGot.Facets["http_status"] != "404" {
+		t.Fatalf("nil receiver extraction wrong: %+v", nilGot)
+	}
+}

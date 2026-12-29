@@ -126,7 +126,7 @@ func (b *batchMetadataExtractor) Extract(workspaceID, sourceID, rawText string, 
 }
 
 func extractWithExtractor(ext *metadata.Extractor, rawText string, existingFacets map[string]string) ExtractedMetadata {
-	m := ext.Extract(rawText)
+	m := ext.ExtractWithIngestTimestamp(rawText, "")
 
 	// Newly-extracted facets first, then existing (already-persisted)
 	// facets layered on top so they win on key collisions — matching

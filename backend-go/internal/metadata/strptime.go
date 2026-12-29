@@ -71,6 +71,35 @@ func strptimeToGoLayout(fmtStr string) string {
 // rendered length for the truncate-before-parse step in parseTimestamp.
 var dummyFormatDate = time.Date(2000, 10, 10, 12, 12, 12, 0, time.UTC)
 
+// compiledFormat holds precomputed Go time-parsing metadata for a single
+// strptime format string so parseTimestamp avoids translating formats and
+// measuring dummyFormatDate on every log line.
+type compiledFormat struct {
+	fmtStr     string
+	goLayout   string
+	yearLayout string // "2006 " + goLayout when !hasYear
+	sliceLen   int
+	hasYear    bool
+	hasFrac    bool
+}
+
+func compileFormat(fmtStr string) compiledFormat {
+	goLayout := strptimeToGoLayout(fmtStr)
+	hasYear := strings.Contains(fmtStr, "%Y") || strings.Contains(fmtStr, "%y")
+	var yearLayout string
+	if !hasYear {
+		yearLayout = "2006 " + goLayout
+	}
+	return compiledFormat{
+		fmtStr:     fmtStr,
+		goLayout:   goLayout,
+		yearLayout: yearLayout,
+		sliceLen:   formatLength(goLayout),
+		hasYear:    hasYear,
+		hasFrac:    strings.Contains(fmtStr, "%f"),
+	}
+}
+
 // formatLength returns len(dummyFormatDate.Format(goLayout)), i.e. the
 // expected character length of a timestamp rendered in this format —
 // ported from FORMAT_LENGTHS in metadata_extractor.py, used to slice a

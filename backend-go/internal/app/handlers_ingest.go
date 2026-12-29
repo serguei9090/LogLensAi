@@ -92,7 +92,7 @@ func (a *App) IngestLogs(req models.IngestLogsRequest) (any, *models.RPCError) {
 
 		rows := make([]db.LogInsertRow, len(entries))
 		for i, e := range entries {
-			md := extractor.Extract(rawLines[i])
+			md := extractor.ExtractWithIngestTimestamp(rawLines[i], nowTS)
 
 			ts := md.Timestamp
 			if e.Timestamp != nil && *e.Timestamp != "" {
@@ -176,7 +176,7 @@ func (a *App) IngestLocalFile(req models.IngestLocalFileRequest) (any, *models.R
 
 		rows := make([]db.LogInsertRow, len(chunk))
 		for i, line := range chunk {
-			md := extractor.Extract(line)
+			md := extractor.ExtractWithIngestTimestamp(line, nowTS)
 			rows[i] = db.LogInsertRow{
 				WorkspaceID:     req.WorkspaceID,
 				SourceID:        req.SourceID,

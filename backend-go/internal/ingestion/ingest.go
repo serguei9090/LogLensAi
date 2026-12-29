@@ -83,6 +83,7 @@ func (b *DBBatchIngester) IngestBatch(entries []IngestEntry) error {
 	}
 
 	now := time.Now().Format("2006-01-02 15:04:05")
+	extractor := metadata.NewExtractor(nil, nil, 0)
 	var rows []db.LogInsertRow
 
 	for _, k := range order {
@@ -98,7 +99,7 @@ func (b *DBBatchIngester) IngestBatch(entries []IngestEntry) error {
 		}
 
 		for i, e := range group {
-			md := metadata.ExtractLogMetadata(e.RawText, nil, nil, 0)
+			md := extractor.ExtractWithIngestTimestamp(e.RawText, now)
 
 			timestamp := md.Timestamp
 			if e.Timestamp != "" {
